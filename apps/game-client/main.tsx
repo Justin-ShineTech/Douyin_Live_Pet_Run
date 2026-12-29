@@ -2,6 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import Phaser from 'phaser';
 import {RunScene} from './scene.ts';
+import {stageAt,courseDistance} from './adventure.ts';
 import type {RoomState} from '../../packages/game-engine/engine.ts';
 import type {ServerMessage,EffectMessage,ClientMessage} from '../../packages/protocol/realtime.ts';
 import './styles.css';
@@ -53,12 +54,12 @@ function App(){
   return <div className="workspace">
     <header className="topbar"><div className="brand"><div className="brandmark">森</div><div><h1>晨光森林跑团</h1><p>本地直播原型</p></div></div><div className="top-actions"><span className={'connection '+(connected?'online':'')}><i/>{connected?'已连接':'连接中'}</span><a className="ghost-link" href="/game" target="_blank" rel="noreferrer">打开直播画面 ↗</a></div></header>
     <main className="studio">
-      <section className="preview-column"><div className="preview-heading"><span>直播预览</span><small>9:16 · 1080 × 1920</small></div>{renderPreview}<p className="preview-foot">本地模拟环境，未连接抖音。第一版角色、场景和动画为预览素材。</p></section>
+      <section className="preview-column"><div className="preview-heading"><span>直播预览</span><small>9:16 · 1080 × 1920</small></div>{renderPreview}<p className="preview-foot">本地模拟环境，未连接抖音。原创冒险路线 · 五个区域 · 角色动画为预览素材。</p></section>
       <aside className="controls">
-        <section className="card state-card"><div className="card-head"><h2>跑团状态</h2><span className="pill">{state?phaseLabels[state.phase]:'等待数据'}</span></div>
-          <div className="metrics"><div><span>参与成员</span><strong>{state?.players.length??0}<small> 人</small></strong></div><div><span>本轮圈数</span><strong>{state?.lap??0}<small> / {state?.lapTarget??5}</small></strong></div><div><span>领跑员</span><strong className="leader">{state?.players.find(p=>p.userId===state.leaderId)?.nickname??'—'}</strong></div></div>
+        <section className="card state-card"><div className="card-head"><h2>冒险跑团</h2><span className="pill">{state?phaseLabels[state.phase]:'等待数据'}</span></div>
+          <div className="metrics"><div><span>参与成员</span><strong>{state?.players.length??0}<small> 人</small></strong></div><div><span>已完成区域</span><strong>{state?.lap??0}<small> / {state?.lapTarget??5}</small></strong></div><div><span>领跑员</span><strong className="leader">{state?.players.find(p=>p.userId===state.leaderId)?.nickname??'—'}</strong></div></div>
           <div className="row"><button disabled={busy||state?.phase==='running'||state?.phase==='finished'} className="primary" onClick={()=>work(()=>control('start'))}>开始 / 继续</button><button disabled={busy||state?.phase!=='running'} onClick={()=>work(()=>control('pause'))}>暂停</button><button disabled={busy} onClick={()=>work(()=>control('next'))}>下一轮</button></div>
-          <label className="switch"><input type="checkbox" checked={autoNext} disabled={busy} onChange={e=>work(()=>control('autoNext',{enabled:e.target.checked}))}/> 完成后自动开启下一轮</label>
+          <p className="preview-foot">当前区域：{state?stageAt(courseDistance(state)).stage.name:'等待出发'}</p><label className="switch"><input type="checkbox" checked={autoNext} disabled={busy} onChange={e=>work(()=>control('autoNext',{enabled:e.target.checked}))}/> 完成后自动开启下一轮</label>
         </section>
         <section className="card"><div className="card-head"><h2>模拟互动</h2><span className="tag">MOCK</span></div>
           <div className="fields"><label>观众 ID<input value={uid} onChange={e=>setUid(e.target.value)} maxLength={100}/></label><label>昵称<input value={nickname} onChange={e=>setNickname(e.target.value)} maxLength={16}/></label></div>
@@ -66,7 +67,7 @@ function App(){
           {error&&<p className="error" role="alert">{error}</p>}
         </section>
         <section className="card"><div className="card-head"><h2>成员榜</h2><span className="subtle">累计里程</span></div>
-          <div className="table-scroll"><table><thead><tr><th>昵称</th><th>圈数</th><th>里程</th><th>装扮</th></tr></thead><tbody>{[...(state?.players??[])].sort((a,b)=>b.totalDistance-a.totalDistance).map(p=><tr key={p.userId}><td>{p.userId===state?.leaderId&&<span className="star">★ </span>}{p.nickname}</td><td>{p.totalLaps}</td><td>{Math.floor(p.totalDistance)} m</td><td>{p.outfitId==='scarf_mint'?'薄荷围巾':'基础'}</td></tr>)}</tbody></table>{!state?.players.length&&<div className="empty">还没有成员，模拟一次加入试试。</div>}</div>
+          <div className="table-scroll"><table><thead><tr><th>昵称</th><th>区域数</th><th>里程</th><th>装扮</th></tr></thead><tbody>{[...(state?.players??[])].sort((a,b)=>b.totalDistance-a.totalDistance).map(p=><tr key={p.userId}><td>{p.userId===state?.leaderId&&<span className="star">★ </span>}{p.nickname}</td><td>{p.totalLaps}</td><td>{Math.floor(p.totalDistance)} m</td><td>{p.outfitId==='scarf_mint'?'薄荷围巾':'基础'}</td></tr>)}</tbody></table>{!state?.players.length&&<div className="empty">还没有成员，模拟一次加入试试。</div>}</div>
         </section>
         <section className="card"><div className="card-head"><h2>互动日志</h2><span className="subtle">可见反馈确认（模拟）</span></div><div className="event-list">{logs.map(l=><div className="event" key={l.eventId}><div><strong>{l.nickname}</strong><small>{l.effects.map(x=>({join_leaf:'入队',equip_scarf:'围巾换装',cheer_bloom:'欢呼',greet_wave:'挥手'})[x]??x).join(' · ')}</small></div><span className={l.confirmed?'confirmed':'pending'}>{l.confirmed?'画面已显示':'等待画面'}</span></div>)}{!logs.length&&<div className="empty">新的互动会显示在这里。</div>}</div></section>
       </aside>

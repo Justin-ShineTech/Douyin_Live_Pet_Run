@@ -9,3 +9,7 @@
 - runtime/maps：背景转换为 1080×1920 WebP。当前仅一个完整静态背景，未拆多图层和真实循环地图。
 
 公开 GitHub 同步获用户确认；具体商用发布、第三方模型/语音及字体许可需另行核验。仓库暂无对外授权许可声明，不假定第三方可任意商用。
+
+## v0.3 原创冒险全景
+- runtime/maps/adventure_grove.webp、adventure_creek.webp、adventure_ridge.webp、adventure_cavern.webp、adventure_cloud.webp：五个独立 ImageGen 原创横幅全景，使用 ImageMagick WebP 压缩；保留生成原图在项目设计工作区。这些不是第三方游戏贴图，不含任何现有角色、商标、文字或界面。
+- 圆木、石头、植物、路线标识与连续地形由原创 Phaser Graphics 画法在世界坐标中渲染。远景与前景独立；尚非正式拆层素材。
