@@ -1,0 +1,87 @@
+{
+  "version": "0.4.0",
+  "source_commit": "0bd8f40897350179dbc1defaeffe9787c6c1a164",
+  "ci_run_id": 52490013318,
+  "recording": {
+    "duration_seconds": 65.066667,
+    "width": 540,
+    "height": 960,
+    "audio": false,
+    "frame_count": 3902,
+    "errors": [],
+    "event_checks": [
+      {
+        "type": "COMMENT",
+        "detail": "加入",
+        "ack": true
+      },
+      {
+        "type": "GIFT",
+        "detail": "mock_scarf",
+        "ack": true
+      },
+      {
+        "type": "COMMENT",
+        "detail": "加入",
+        "ack": true
+      },
+      {
+        "type": "COMMENT",
+        "detail": "加入",
+        "ack": true
+      },
+      {
+        "type": "FOLLOW",
+        "detail": null,
+        "ack": true
+      },
+      {
+        "type": "LIKE",
+        "detail": null,
+        "ack": true
+      },
+      {
+        "type": "COMMENT",
+        "detail": "挥手",
+        "ack": true
+      },
+      {
+        "type": "GIFT",
+        "detail": "mock_cheer",
+        "ack": true
+      },
+      {
+        "type": "COMMENT",
+        "detail": "加入",
+        "ack": true
+      },
+      {
+        "type": "GIFT",
+        "detail": "mock_scarf",
+        "ack": true
+      }
+    ],
+    "final_phase": "finished",
+    "final_lap": 5
+  },
+  "voice_fixture": {
+    "fixture": "silent PCM WAV; not model/audio quality validation",
+    "voiceRequests": [
+      "早上好！欢迎来到晨光森林跑团。",
+      "谢谢这份心意，薄荷围巾已经换好啦！"
+    ],
+    "confirmedGift": true,
+    "singleOwner": true,
+    "pageErrors": []
+  },
+  "api_stress": {
+    "requests": 1100,
+    "success": 1100,
+    "logical_members": 100,
+    "concurrency": 10,
+    "p50_ms": 15.6,
+    "p95_ms": 47.0,
+    "max_ms": 101.4,
+    "scope": "Linux in-memory mock HTTP only; no actual TTS/GPU/platform"
+  }
+}

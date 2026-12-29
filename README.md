@@ -2,6 +2,10 @@
 
 原创 2.5D 抖音互动跑团游戏。当前为 **v0.4 冒险与本地语音 MVP**：Phaser 3 场景 + React 主播台 + Node/TypeScript + SQLite + WebSocket。所有礼物事件都是 Mock，不连接真实抖音、不接触真实账号或交易。
 
+## 接力开发 / 换账号
+
+**先阅读 [长期交接入口 docs/HANDOFF.md](docs/HANDOFF.md)**。所有已确认决策、当前进度、平台限制、素材位置、下一步与测试证据均在仓库中。
+
 ## Windows 启动
 要求 Node.js 24+（已在 Linux Node 24.24.0 上开发与验证；Windows 实机待测）。
 ```sh
