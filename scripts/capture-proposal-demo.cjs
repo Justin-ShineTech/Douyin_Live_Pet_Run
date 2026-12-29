@@ -4,6 +4,7 @@ const fs=require('fs');
 const assert=require('assert/strict');
 const out=process.env.DEMO_OUTPUT_DIR||'demo-output';fs.mkdirSync(out,{recursive:true});
 const url='http://127.0.0.1:'+(process.env.PORT||18765), sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const mixedPets=process.env.DEMO_PETS==='1';
 async function post(path,data){const res=await fetch(url+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)}); const j=await res.json(); assert(res.ok, JSON.stringify(j));return j}
 (async()=>{
  const browser=await chromium.launch({...(process.env.CHROME_EXECUTABLE?{executablePath:process.env.CHROME_EXECUTABLE}:{}),headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--disable-background-timer-throttling']});
@@ -42,8 +43,8 @@ async function post(path,data){const res=await fetch(url+path,{method:'POST',hea
  await sleep(1300);
  await mock('u1','小橘子','COMMENT','加入');
  await mock('u2','薄荷糖','GIFT','mock_scarf');
- await mock('u3','星星','COMMENT','加入');
- await mock('u4','松果','COMMENT','加入');
+ await mock('u3','星星','COMMENT',mixedPets?'兔子':'加入');
+ await mock('u4','松果','COMMENT',mixedPets?'云朵':'加入');
  await post('/api/control',{action:'start'});
  const start=Date.now();console.log('START');
  await sleep(2600);await mock('u5','云朵','FOLLOW');

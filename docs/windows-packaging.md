@@ -10,6 +10,8 @@ pwsh -File scripts/windows/package.ps1 -Destination $env:TEMP -NodeZip $nodeZip 
 
 参数使用已下载文件的路径。脚本核对 Node 发行包校验值、运行测试并输出 ZIP、同名 SHA-256 文件及包内 `RELEASE.json`。将 ZIP 完整解压到新目录，双击 `Start_Game.cmd`。主播台默认在 127.0.0.1:8765，独立画面用 `/game`。测试多份解压包时可设置 `PET_RUN_PORT`，在关闭启动窗口前可持续访问。旧版本的本地数据库请另行备份和迁移。
 
+实测包为 `Morning_Grove_Pet_Run_Windows_Test_v0.5.1.zip`，源码 `0a4eb46e505830661833b772a3d5168f1b2ff795`，44,245,704 bytes，SHA-256 `09617ea990be8c8106c8f12b7307a6e6337628a7f62f8abc1d208f3460942a16`。内置 Windows x64 Node 24.24.0，启动、试听、画面确认、匿名导出和解压目录内的重启恢复已在 Windows 11 实测。证据见 [检查点](checkpoint.md)。
+
 ## v0.4 历史记录
 
 v0.4 免安装测试包的代码基线：0bd8f40897350179dbc1defaeffe9787c6c1a164。已生成包 `Morning_Grove_Pet_Run_Windows_Test_v0.4.zip`，38,229,782 bytes，SHA-256 `f76f1f1590bc2d85060e1b5b9e0d50ff37b49e6ed8f5c500fb06f43d4f88f48b`。旧包属于原 ChatGPT 账号私有 Library，无法跨账号直接访问；用户可自行下载/转交或者根据下面步骤重建。不将 Windows node.exe 或 ZIP 提交到 Git。
