@@ -1,6 +1,7 @@
 """Pack the original 4×5 pose sheets into the game's fixed 256px atlas cells."""
 
 from pathlib import Path
+from argparse import ArgumentParser
 from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[2] / "assets" / "original"
@@ -45,7 +46,7 @@ def scarf(scale, sway):
     return layer.resize((round(110 * scale), round(66 * scale)), Image.Resampling.LANCZOS)
 
 
-def build(skin, settings):
+def build(skin, settings, check):
     floor, neck_x, neck_rows = settings
     source = Image.open(ROOT / "source" / "characters" / skin / "v002" / f"{skin}_poses.png").convert("RGBA")
     cells = []
@@ -56,6 +57,7 @@ def build(skin, settings):
             cells.append(isolate(source.crop(box), floor))
     scale = min(197 / max(cell.height for cell in cells), 188 / max(cell.width for cell in cells))
     atlases = [Image.new("RGBA", (SIZE * 4, SIZE * 5)) for _ in range(2)]
+    poses = set()
     for index, cell in enumerate(cells):
         width, height = round(cell.width * scale), round(cell.height * scale)
         pet = cell.resize((width, height), Image.Resampling.LANCZOS)
@@ -67,6 +69,8 @@ def build(skin, settings):
         bounds = frame.getbbox()
         assert bounds and bounds[0] >= 8 and bounds[1] >= 8 and bounds[2] <= 248
         assert bounds[3] == ORIGIN[1], (skin, index, bounds)
+        assert frame.tobytes() not in poses, (skin, index, "duplicate pose")
+        poses.add(frame.tobytes())
         location = (index % 4 * SIZE, index // 4 * SIZE)
         atlases[0].paste(frame, location)
         band = scarf(0.44 if skin != "cloud" else 0.49, (index % 4 - 1) * 2)
@@ -74,9 +78,18 @@ def build(skin, settings):
         frame.alpha_composite(band, (ORIGIN[0] - round(band.width * 0.62), y - 5))
         atlases[1].paste(frame, location)
     for atlas, variant in zip(atlases, ("plain", "scarf")):
-        atlas.save(ROOT / "runtime" / "characters" / f"{skin}_{variant}_poses.png", optimize=True)
+        destination = ROOT / "runtime" / "characters" / f"{skin}_{variant}_poses.png"
+        if check:
+            with Image.open(destination) as saved:
+                assert saved.size == atlas.size and saved.mode == atlas.mode
+                assert saved.tobytes() == atlas.tobytes(), destination
+        else:
+            atlas.save(destination, optimize=True)
 
 
 if __name__ == "__main__":
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="Verify existing atlases without rewriting them.")
+    args = parser.parse_args()
     for name, options in SPECIES.items():
-        build(name, options)
+        build(name, options, args.check)

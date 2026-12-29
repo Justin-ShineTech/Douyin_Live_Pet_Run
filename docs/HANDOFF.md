@@ -3,7 +3,7 @@
 
 ## 0. 恢复工作的方法
 - 仓库：Justin-ShineTech/Douyin_Live_Pet_Run（已授权公开源码与原创素材）。
-- v0.5.0 首批开发在 `codex/v0.5-visual`，实测源码为 `f3071fe783a07179db15855e22dbbe5b0b5a0b1a`。`main` 的 v0.4 交接基线为 `ae8c7bc2301f6ffbef2eebd16907311de94039c3`。恢复工作时检查远端分支和最新提交。
+- v0.5.1 开发在 `codex/v0.5-visual`。角色、声音和本地恢复代码以 `4c07b3d` 为基线。`main` 的 v0.4 交接基线为 `ae8c7bc2301f6ffbef2eebd16907311de94039c3`。恢复工作时检查远端分支和最新提交。
 - 阅读顺序：AGENTS.md（执行规则）→ 本文 → [decisions.md](decisions.md) → [checkpoint.md](checkpoint.md) → [roadmap.md](roadmap.md) → [platform-integration.md](platform-integration.md) → [development-plan.md](development-plan.md) / [art-bible.md](art-bible.md) / [audio-voice-spec.md](audio-voice-spec.md)。
 - 在已有 Git 工作区从 main 同步；没有工作区：
   ```bash
@@ -19,18 +19,19 @@
 ## 1. 用户确认的产品方向
 项目负责人是资深软件工程师，已确认按推荐方案执行一般开发决策，优先自主推进，重大外部事项再统一询问。直播机 Windows、RTX 5070 显卡、CPU 用户描述为 270K（具体型号/RAM 未核验）；抖音账号和开放平台玩法已经创建。
 - 原创竖屏 1080×1920 萌宠群体冒险，既要能看到自己的昵称角色，也要真实沿广阔世界坐标跑动/自动越障，不接受原地踏步的循环演示。可参考通用平台冒险机制，不能复刻任何现有作品的角色、场景、关卡、音乐、界面、商标或特征性素材。
-- B 方案已批准：暖铜橘、奶油色运动型狐狸「枫果」，薄荷围巾；2.5D 治愈软陶画风；兔子、云朵精灵为后续原创角色，不是已实现资产。
+- B 方案已批准，暖铜橘、奶油色运动型狐狸「枫果」，薄荷围巾，2.5D 治愈软陶画风。v0.5.1 也提供原创兔子和云朵精灵。
 - 真人主播引导活动，无人值守不是 MVP。免费弹幕即可完整参与，不设付费竞速、淘汰、抽奖、奖品、可变现道具或消费优势。礼物入队/换装/庆祝均固定确定性，严格依据平台实际授权和礼物映射，不能增加速度、里程或领跑优势。
 - 本地优先、零额外付费默认、本地普通话女声（温暖活泼成年声音）；不自动调用外部 TTS、不自动下载模型/授权声音或付费购买。音效/音乐需为原创或经审查授权。
 - 用户已确认公开代码及原创素材，但未授权公开真实账号信息、真实昵称、数据库、持久化认证、私人文件及飞书提交链接。
 
 ## 2. 目前已经做到
+- v0.5.1 三种角色均有跑步、待机、跳跃、落地和庆祝图集，按同一脚底锚点和围巾位置导出。免费选择角色、指定领跑、匿名 QA 导出和断连后近期互动恢复已接入。SFX 可单独切换音量和开关，语音播放时音效降低。
 - v0.5 首批完成五区域场景和编队改进。单人放大、密集编队昵称移到脚下、满队时固定优先展示领跑和近期互动成员。溪谷曲线水路、脚底对齐的木桥、分色路面及中景视差已在 Windows Chrome 的 Canvas 和 WebGL 浏览器画面中检查。
 - 自动换轮预留完成播报窗口，最长 18 秒，手动换轮仍即时。Windows 普通话 SAPI 已能实际生成 WAV。完成播报等待、音频独占和礼物确认在浏览器用静音测试 WAV 验证。见 [本轮验收](checkpoint.md)。
 - TypeScript / Node 24 / SQLite / React 19 / Phaser 3 / WebSocket / Vite。不是 Unity、Godot 或实时 3D。
 - 仅本地 Mock：前端模拟加入、挥手、关注、点赞、礼物薄荷围巾/团队欢呼；服务器校验身份、幂等、房间、事务，真实授权接口尚未接入。有效期按中国时区自然月，月初清空 Mock 记录和装扮。
 - 100 人逻辑容量，最多 16 可见，领跑和近期互动优先，同一人稳定 ID 不重复生成；每轮 5 区域、总 18000 逻辑像素、约 50 秒，领跑轮换。成员记录不按消费或里程排名。
-- 5 区域：晨光林径、蘑菇溪谷、琥珀山野、萤光水晶洞、云端花原。真实世界坐标、连续镜头、地形、8 种程序化互动形态（木桥/踏石/岩阶/晶簇/云台/弹跳等）、位移驱动步态、临时腾空姿势、停跑轻微呼吸。不是正式物理平台关卡，背景仍非完整多层、角色图集和地形原型待改。
+- 5 区域为晨光林径、蘑菇溪谷、琥珀山野、萤光水晶洞和云端花原。使用真实世界坐标、连续镜头、分层场景、位移驱动步态和自动越障，包含木桥、踏石、岩阶、晶簇、云台等 8 种地形互动。
 - 语音：v0.4 有本地 WAV adapter、固定文案、FIFO/优先级/合并/过期（20 条，15 秒时效，10 秒同模板合并）、礼物仅视觉 ACK 后感谢、一次仅一窗口播放、试听/音量/静音。Windows SAPI 普通话后备；CosyVoice3 Python bridge 已写但模型/权重/授权声音未部署，未实际试听，Linux CI 静音 WAV fixture 仅验证链路。
 - 抖音官方提案：v0.3 实机演示已提交，最后确认「评估中」，见专门的 [平台交接](platform-integration.md)。不把 v0.4 本地增量误称为已提交的视频/已批准能力。
 
@@ -39,16 +40,16 @@
 |---|---|---|
 | 入口与主播台 | apps/game-client/main.tsx、styles.css | 9:16 预览、控制、Mock 按钮、语音面板 |
 | 地图与渲染 | apps/game-client/adventure.ts、world-art.ts、scene.ts | 五区域、分层地图与地形、编队、镜头、可见效果 POST_RENDER 确认 |
-| 语音客户端 | apps/game-client/voice.ts | AudioContext、独占窗口、取消旧轮语音 |
+| 声音客户端 | apps/game-client/voice.ts、sounds.ts | AudioContext、独占窗口、旧轮语音取消、环境与动作音效 |
 | 实时协议 | packages/protocol/events.ts、realtime.ts | Mock 合同、事件及 ACK 消息 |
 | 游戏规则 | packages/game-engine/engine.ts、renderer-ack.ts | SQLite、房间隔离、月重置、去重、回合及确认 |
 | 音频引擎 | packages/audio-engine/catalog.ts、queue.ts | 固定安全普通话、去重/优先/时效 |
 | 网关 | services/live-gateway/server.ts、mock.ts | loopback HTTP/WS、tick、语音 owner/ACK gate |
 | TTS | services/local-voice/provider.ts、cosyvoice_bridge.py | Windows SAPI/可选本地 CosyVoice bridge |
-| 测试 | tests/*.test.ts、scripts/smoke-visual.cjs、scripts/smoke-voice.cjs、scripts/capture-proposal-demo.cjs | 单测、HTTP/WS、360×640 截图、Chromium 录屏和语音 fixture |
+| 测试 | tests/*.test.ts、scripts/smoke-visual.cjs、scripts/smoke-voice.cjs、scripts/smoke-pets.cjs、scripts/soak-browser.cjs | 单测、HTTP/WS、竖屏、动作和音效、浏览器长时压测 |
 | 美术 | assets/original/ASSETS.md、source/、previews/、runtime/ | 概念、转面、GIF、完整全景源图、现成预览图集 |
 
-原始设计素材、运行时 PNG/WebP 以及原型 GIF 均位于仓库资产目录；素材溯源和命名见 ASSETS.md。无需从原 ChatGPT 账号复制素材才能运行游戏。不要假设存在 Blender/Maya 模型、骨骼、透明独立换装层、兔子/云朵角色正式资产，它们仍需制作。
+原始设计素材、运行时 PNG/WebP、原型 GIF 与原创音效 WAV 均位于仓库资产目录。当前角色是预合成二维图集。素材来源及导出方式见 [ASSETS.md](../assets/original/ASSETS.md)。
 
 ## 4. 验证与发布证据
 - v0.5 的 Windows 本地验证和后续工作见 [最新检查点](checkpoint.md)。下面保留 v0.4 的基线证据。
@@ -60,5 +61,5 @@
 - 当前游戏和语音仅本地模拟，不能据此宣称已上线或真实履约。
 
 ## 5. 接着做什么
-从 [roadmap.md](roadmap.md) 继续 P0，下一批先按 [美术规范](art-bible.md) 制作和验收枫果五套独立动作，再扩充兔子、云朵精灵。CosyVoice3 需要本地模型、许可明确的音色以及目标直播机。平台账号和提交沿用 [平台交接](platform-integration.md) 的授权范围。
+下一次优先在 RTX 5070 直播机上测试免安装包、直播伴侣竖屏和音频回采。CosyVoice3 需要本地模型及许可明确的音色。真实互动、礼物履约、平台账号和提交沿用 [平台交接](platform-integration.md) 的授权范围。完整状态见 [路线图](roadmap.md)。
 每次完成：运行测试，检查实际画面/音频（若设备不可用标注）、补充 checkpoint 和对应文档、同步 GitHub。任何限额/切换账号都以已提交的仓库为交接点。不要用 "自动化全通过" 代替真实视觉、音质或授权验收。

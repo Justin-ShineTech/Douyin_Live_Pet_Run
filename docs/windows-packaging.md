@@ -1,4 +1,17 @@
 # Windows 测试包复现说明
+
+## v0.5.1 构建和运行
+
+测试包内含 Windows x64 Node.js、已编译前端、Mock 网关、运行时依赖与第三方许可证。构建前进入干净的 Git 工作树并执行 `npm ci`。下载 Node 24 的 `node-v…-win-x64.zip` 和同一版本的 `SHASUMS256.txt`。官方取包入口见 [Node.js 24.24.0](https://nodejs.org/en/blog/release/v24.24.0)。
+
+```powershell
+pwsh -File scripts/windows/package.ps1 -Destination $env:TEMP -NodeZip $nodeZip -NodeChecksums $officialChecksums
+```
+
+参数使用已下载文件的路径。脚本核对 Node 发行包校验值、运行测试并输出 ZIP、同名 SHA-256 文件及包内 `RELEASE.json`。将 ZIP 完整解压到新目录，双击 `Start_Game.cmd`。主播台默认在 127.0.0.1:8765，独立画面用 `/game`。测试多份解压包时可设置 `PET_RUN_PORT`，在关闭启动窗口前可持续访问。旧版本的本地数据库请另行备份和迁移。
+
+## v0.4 历史记录
+
 v0.4 免安装测试包的代码基线：0bd8f40897350179dbc1defaeffe9787c6c1a164。已生成包 `Morning_Grove_Pet_Run_Windows_Test_v0.4.zip`，38,229,782 bytes，SHA-256 `f76f1f1590bc2d85060e1b5b9e0d50ff37b49e6ed8f5c500fb06f43d4f88f48b`。旧包属于原 ChatGPT 账号私有 Library，无法跨账号直接访问；用户可自行下载/转交或者根据下面步骤重建。不将 Windows node.exe 或 ZIP 提交到 Git。
 
 1. 在仓库使用 Node.js 24+：npm ci → npm run verify；dist/ 为生产 Vite 构建。

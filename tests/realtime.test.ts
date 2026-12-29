@@ -17,6 +17,16 @@ test('mock renderer ACK: unknown, stale, invalid, expired and duplicate are reje
   a.add({...m,eventId:'id2'},200);
   assert.equal(a.accept({type:'renderer_ack',eventId:'id2',revision:3,test:true},30201),null);
 });
+test('recent feedback retains confirmed history and limits retries to the active round',()=>{
+  const a=new RendererAcks();
+  a.add(m,100);
+  a.add({...m,eventId:'past',round:0},100);
+  assert.deepEqual(a.recent(1,100).map(e=>e.replay),[true,false]);
+  assert.equal(a.accept({type:'renderer_ack',eventId:'past',revision:3,test:true},100,1),null);
+  assert.ok(a.accept({type:'renderer_ack',eventId:'id1',revision:3,test:true},100,1));
+  assert.deepEqual(a.recent(1,100).map(e=>[e.confirmed,e.replay]),[[true,false],[false,false]]);
+  assert.deepEqual(a.counts(30100),{received:2,confirmed:1,waiting:0,expiredOrEvicted:1});
+});
 test('local HTTP + WS: join, gift, auto progress, pause, reconnect and mock ACK', {timeout:12000},async()=>{
   const probe=createServer();probe.listen(0,'127.0.0.1');await once(probe,'listening');const addr=probe.address();assert(addr&&typeof addr==='object');const port=addr.port;await new Promise<void>(r=>probe.close(()=>r()));
   const process=spawn(globalThis.process.execPath,['services/live-gateway/server.ts'],{env:{...globalThis.process.env,PORT:String(port),MOCK_DB_PATH:':memory:'},stdio:['ignore','pipe','pipe']});
@@ -83,5 +93,10 @@ test('local HTTP + WS: join, gift, auto progress, pause, reconnect and mock ACK'
     await waitFor(()=>seen.some(x=>x.type==='snapshot'&&x.state.round===finish.round+1));
     assert.equal((await fetch(endpoint+'/api/voice/not_a_clip')).status,404);
     assert.equal((await fetch(endpoint+'/api/voice/status')).status,200);
+    const diagnostic=await (await fetch(endpoint+'/api/qa')).json();
+    assert.equal(diagnostic.test,true);
+    assert.equal(diagnostic.members,1);
+    assert.equal(diagnostic.effects.confirmed,1);
+    assert(!/测试|userId|nickname|eventId/.test(JSON.stringify(diagnostic)));
   }finally{for(const ws of wsList)ws.terminate();if(process.exitCode===null&&process.signalCode===null){const exited=once(process,'exit');process.kill('SIGTERM');await exited;}}
 });

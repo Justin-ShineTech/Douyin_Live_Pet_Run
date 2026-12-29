@@ -3,11 +3,13 @@ import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 const root=dirname(fileURLToPath(import.meta.url));
-const port=8765, url='http://127.0.0.1:'+port;
+const port=Number(process.env.PET_RUN_PORT||8765);
+if(!Number.isInteger(port)||port<1||port>65535){console.error('Invalid PET_RUN_PORT');process.exit(1);}
+const url='http://127.0.0.1:'+port;
 const available=await new Promise(resolve=>{
   const check=createServer();check.once('error',()=>resolve(false));check.listen(port,'127.0.0.1',()=>check.close(()=>resolve(true)));
 });
-if(!available){console.error('Port 8765 is already in use. Close the previous test server, then try again.');process.exit(1);}
+if(!available){console.error('Port '+port+' is already in use. Close the previous test server or set PET_RUN_PORT.');process.exit(1);}
 let stopped=false;
 const child=spawn(process.execPath,[join(root,'services','live-gateway','server.ts')],{
   cwd:root,env:{...process.env,PORT:String(port),MOCK_DB_PATH:join(root,'data','mock.sqlite')},stdio:'inherit',shell:false

@@ -47,9 +47,29 @@ test('100人模拟容量，拒绝溢出且事务不污染',()=>{
 });
 test('SQLite 重启保存; 已应用礼物不重复创建',()=>{
  const dir=mkdtempSync(join(tmpdir(),'pet-run-'));const path=join(dir,'test.sqlite');let g=new GameEngine(path);
- try {const event=mockEvent('r','u','狐狸','GIFT','mock_scarf');g.apply(event);g.close();g=new GameEngine(path);
- assert.equal(g.snapshot('r').players[0].outfitId,'scarf_mint');assert.equal(g.apply(event).duplicate,true);}
+ try {const event=mockEvent('r','u','狐狸','GIFT','mock_scarf');g.apply(event);
+ g.apply(mockEvent('r','u','狐狸','COMMENT','兔子'));g.setAutoNext('r',false);g.close();g=new GameEngine(path);
+ assert.equal(g.snapshot('r').players[0].outfitId,'scarf_mint');
+ assert.equal(g.snapshot('r').players[0].skinId,'rabbit');
+ assert.equal(g.autoNext('r'),false);assert.equal(g.autoNext('other'),true);assert.equal(g.apply(event).duplicate,true);}
  finally{g.close();rmSync(dir,{recursive:true,force:true});}
+});
+test('免费角色选择可入队，同一成员切换后保留装扮和跑团状态',()=>{
+ const g=new GameEngine();try{
+  const first=g.apply(mockEvent('r','u','伙伴','COMMENT','云朵'));
+  assert.deepEqual(first.effects,['join_leaf','choose_pet']);
+  assert.equal(first.state.players[0].skinId,'cloud');
+  g.apply(mockEvent('r','u','伙伴','GIFT','mock_scarf'));
+  g.control('r','start');
+  const before=g.tick('r',12);
+  const changed=g.apply(mockEvent('r','u','伙伴','COMMENT','兔子'));
+  assert.deepEqual(changed.effects,['choose_pet']);
+  assert.deepEqual(changed.state.players,[{...before.players[0],skinId:'rabbit'}]);
+  assert.equal(changed.state.speed,before.speed);
+  assert.equal(changed.state.leaderId,before.leaderId);
+  assert.equal(changed.state.lapProgress,before.lapProgress);
+  assert.deepEqual(g.apply(mockEvent('r','u','伙伴','COMMENT','兔子')).effects,[]);
+ }finally{g.close();}
 });
 test('昵称基础清洗与免费弹幕指令',()=>{
  const g=new GameEngine();try{

@@ -33,3 +33,16 @@
 4. 生产可靠事件账本与可见效果确认独立设计，确保满容量、主播暂停、断线、浏览器挂起时不假报。先解决界面效果依赖、回执超时及补偿，再申请版本提审。语音播放是额外表现，不是正式履约。
 5. douyinLive 候选开源仓库：https://github.com/jwwsjlm/douyinLive 。用户以前提出可参考；**目前未接入、不作为生产数据源、不使用规避平台控制的采集方式**。优先官方授权；只在许可/合规确认后评估其协议、许可证、维护状态与可靠性。用于开发的 Skill 可帮助规范工作，但实时事件采集应该是独立 adapter/service，不是语言模型 Agent。
 6. 未经审批不连接真实平台、开播、收费、发布或代替用户接受新法律条款。
+
+## v0.5.1 开发准备
+
+已查阅公开的准入、评论和履约说明。真实应用的互动能力仍须在原项目内逐项核验。真实评论命令应以后台已配置的关键字为准。新增的本地「狐狸」「兔子」「云朵」命令需要纳入下次自测和改版评估。关注和加入粉丝团也需要分别核对对应事件语义。 [准入规则](https://developer.open-douyin.com/docs/resource/zh-CN/interaction/introduction/live-play/creation) · [评论能力](https://developer.open-douyin.com/docs/resource/zh-CN/interaction/jierushuoming/hudongshuju/pinglunshuju)
+
+| 联调场景 | 待核准的设计与预期证据 |
+|---|---|
+| 成员满额后的免费加入 | 保留自由参与入口，评估等候席和离开后的入队顺序。核对显示容量、逻辑容量和正式玩法规则。 |
+| 满额时收到已授权礼物 | 核准平台允许的可见效果及上报结果。需要验证效果可在队伍满额或用户不在可见槽时出现。 |
+| 客户端断线或重复推送 | 按获准契约持久化处理状态，用稳定消息 ID 去重，复验重复推送、失败重放、补查、过期和换轮。按实际已渲染效果记录完成证据。 |
+| 回执超时及服务重启 | 区分平台已接收、状态已应用、效果已可见和上报已确认。按真实接口核验超时码、重试和异常归类。 |
+
+本地已经具备 30 秒内存确认和匿名 QA 汇总。断连恢复仅重放当前轮最近 12 秒内、最多 6 条待确认效果。支付结果、正式礼物映射和可靠上报仍由获准的服务端接口实现。 [玩法履约说明](https://developer.open-douyin.com/docs/resource/zh-CN/interaction/jierushuoming/pingtaijichu/msg-ack-ability) · [互动数据履约接口](https://developer.open-douyin.com/docs/resource/zh-CN/interaction/develop/server/live-room-scope/data-open/ack-data-report)
