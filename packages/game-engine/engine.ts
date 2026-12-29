@@ -73,7 +73,9 @@ export class GameEngine {
         }
       }
       if(e.type==='COMMENT'&&e.comment?.text==='挥手'&&joined) effects.push('greet_wave');
-      // LIKE is recorded but not translated into automatic paid/competitive advantage.
+      // Social feedback is visible without joining or changing distance, speed, or rank.
+      if(e.type==='LIKE') effects.push('like_heart');
+      if(e.type==='FOLLOW') effects.push('follow_welcome');
       this.save(s);
       this.db.prepare('INSERT INTO ledger(room_id,event_id,effects) VALUES(?,?,?)').run(e.roomId,e.eventId,JSON.stringify(effects));
       return response(false,effects);

@@ -38,3 +38,7 @@ npm run verify
 - tests/：业务、事件、路线几何与实时接口测试
 
 正式角色模型/独立配件图层/待机动画、正式地图及更多物种、本地 CosyVoice、抖音获授权 Adapter、官方履约、Windows EXE、直播伴侣合成与平台审核仍需完成。不依赖付费竞赛；诚实、原创、测试与实况隔离。音效及音乐还未加入。
+
+### 玩法评估演示录制（纯 Mock）
+
+`scripts/capture-proposal-demo.cjs` 在本机/CI 的 Chromium Canvas 画面中连续录制一整轮，使用独立、空白的内存数据库和虚构昵称，并检查所有演示互动的 renderer ACK。可通过 GitHub Actions 的 **Proposal demo (mock only)** 手动运行，成功后下载短期保留的 `proposal-demo` artifact（MP4 + 测试记录）。不连接真实直播，不使用密钥。

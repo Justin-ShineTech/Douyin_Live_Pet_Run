@@ -21,6 +21,7 @@ export class RunScene extends Phaser.Scene {
   private progress!:Phaser.GameObjects.Rectangle;private routeLabel!:Phaser.GameObjects.Text;
   private count!:Phaser.GameObjects.Text;private lap!:Phaser.GameObjects.Text;
   private status!:Phaser.GameObjects.Text;private hint!:Phaser.GameObjects.Text;
+  private settlement!:Phaser.GameObjects.Container;private settlementSummary!:Phaser.GameObjects.Text;
   private toastUntil=0;private lastRound=0;private lastLap=0;private sendAck:(m:ClientMessage)=>void;
   private pending:EffectMessage[]=[];private rings:Ring[]=[];
   private pathDistance=0;private targetDistance=0;private cameraX=0;private lastStage=-1;
@@ -45,6 +46,11 @@ export class RunScene extends Phaser.Scene {
     this.hint=this.add.text(W/2,1680,'弹幕「加入」· 一起探险',{fontFamily:FONT,fontSize:'31px',color:'#254a3b',backgroundColor:'#fff4e2',padding:{x:22,y:12}}).setOrigin(.5).setDepth(3003);
     this.toastPlate=this.add.rectangle(W/2,500,850,72,0x294d3c,.94).setDepth(3004).setVisible(false);
     this.toast=this.add.text(W/2,500,'',{fontFamily:FONT,fontSize:'31px',color:'#fff6df',wordWrap:{width:810},align:'center'}).setOrigin(.5).setDepth(3005).setVisible(false);
+    const settlementPlate=this.add.rectangle(0,0,840,252,0xfff4e2,.97).setStrokeStyle(3,0xffdf9b);
+    const settlementTitle=this.add.text(0,-66,'全队冒险完成！',{fontFamily:FONT,fontSize:'52px',fontStyle:'bold',color:'#254a3b'}).setOrigin(.5);
+    this.settlementSummary=this.add.text(0,2,'',{fontFamily:FONT,fontSize:'35px',color:'#47645b'}).setOrigin(.5);
+    const settlementFooter=this.add.text(0,68,'每一位伙伴，都值得掌声',{fontFamily:FONT,fontSize:'30px',color:'#987044'}).setOrigin(.5);
+    this.settlement=this.add.container(W/2,740,[settlementPlate,settlementTitle,this.settlementSummary,settlementFooter]).setDepth(3003).setVisible(false);
     this.add.text(32,22,'本地模拟 · MOCK',{fontFamily:FONT,fontSize:'23px',color:'#f6f9ef',backgroundColor:'#2e5949',padding:{x:12,y:7}}).setDepth(4000);
     this.ready=true;if(this.state)this.sync(this.state);else this.drawWorld();
   }
@@ -66,7 +72,9 @@ export class RunScene extends Phaser.Scene {
     this.count.setText('在跑 '+s.players.filter(p=>p.status==='active').length+' 人');
     this.lap.setText(s.lap+' / '+s.lapTarget+' 区域');
     this.progress.width=840*this.targetDistance/TOTAL_LENGTH;
-    this.status.setText(({lobby:'等待伙伴加入',running:'向着下一站前进！',paused:'休息一下',finished:'探险完成 · 新旅程即将开始'})[s.phase]);
+    this.status.setText(({lobby:'等待伙伴加入',running:'向着下一站前进！',paused:'休息一下',finished:'探险完成 · 等待下一轮'})[s.phase]);
+    this.settlementSummary.setText(s.lap+' / '+s.lapTarget+' 区域 · '+s.players.filter(p=>p.status==='active').length+' 位伙伴');
+    this.settlement.setVisible(s.phase==='finished');
     this.place(s);
   }
   private place(s:RoomState){
@@ -97,6 +105,19 @@ export class RunScene extends Phaser.Scene {
   private notice(text:string){this.toast.setText(text).setVisible(true);this.toastPlate.setVisible(true);this.toastUntil=this.lastMs+1700;}
   private renderEffect(m:EffectMessage){
     if(!this.state||m.revision>this.state.revision)return false;
+    if(m.effects.includes('like_heart')||m.effects.includes('follow_welcome')){
+      const liking=m.effects.includes('like_heart');
+      const message=shortName(m.nickname)+(liking?' 送来爱心点赞！':' 欢迎关注跑团！');
+      this.notice(message);
+      const symbol=this.add.text(W/2,560,liking?'♥':'✦',{fontFamily:FONT,fontSize:'72px',color:liking?'#ff8d9e':'#ffde83',stroke:'#fff4e2',strokeThickness:4}).setOrigin(.5).setDepth(3005);
+      this.tweens.add({targets:symbol,y:620,alpha:0,scale:1.6,duration:1200,onComplete:()=>symbol.destroy()});
+      this.game.events.once(Phaser.Core.Events.POST_RENDER,()=>{
+        if(document.visibilityState==='visible'&&this.toast.visible&&this.toast.text===message&&symbol.visible&&this.state){
+          this.sendAck({type:'renderer_ack',eventId:m.eventId,revision:this.state.revision,test:true});
+        }
+      });
+      return true;
+    }
     const player=this.state.players.find(p=>p.userId===m.userId&&p.status==='active');
     if(!player)return true;
     this.focus=m.userId;this.focusUntil=this.lastMs+1800;this.place(this.state);

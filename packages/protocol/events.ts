@@ -1,4 +1,4 @@
-export type EventType = 'JOIN' | 'COMMENT' | 'LIKE' | 'GIFT';
+export type EventType = 'JOIN' | 'COMMENT' | 'LIKE' | 'FOLLOW' | 'GIFT';
 export interface MockEvent {
   eventId: string;
   roomId: string;
@@ -30,7 +30,7 @@ export function parseMockEvent(input: unknown): MockEvent {
   const v = input as Partial<MockEvent>;
   if (v.source !== 'mock' || v.test !== true || !validId(v.eventId) || !validId(v.roomId)) throw new Error('仅接受明确标记的合法 Mock 事件');
   if (!Number.isSafeInteger(v.occurredAt) || Number(v.occurredAt) < 0) throw new Error('无效时间');
-  if (!v.user || !validId(v.user.id) || !['JOIN','COMMENT','LIKE','GIFT'].includes(String(v.type))) throw new Error('无效用户或事件类型');
+  if (!v.user || !validId(v.user.id) || !['JOIN','COMMENT','LIKE','FOLLOW','GIFT'].includes(String(v.type))) throw new Error('无效用户或事件类型');
   const result: MockEvent = {source:'mock',test:true,eventId:v.eventId,roomId:v.roomId,occurredAt:Number(v.occurredAt),type:v.type!,user:{id:v.user.id,nickname:safeNickname(v.user.nickname)}};
   if (v.type === 'GIFT') {
     if (!v.gift || !validId(v.gift.id) || !Object.hasOwn(GIFT_RULES,v.gift.id) || !validQty(v.gift.quantity)) throw new Error('未知模拟礼物或无效数量');

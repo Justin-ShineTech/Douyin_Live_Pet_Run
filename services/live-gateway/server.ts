@@ -6,7 +6,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { GameEngine } from '../../packages/game-engine/engine.ts';
 import { RendererAcks } from '../../packages/game-engine/renderer-ack.ts';
 import { mockEvent } from './mock.ts';
-import type { EventType } from '../../packages/protocol/events.ts';
+import { safeNickname, type EventType } from '../../packages/protocol/events.ts';
 import type { ServerMessage, EffectMessage } from '../../packages/protocol/realtime.ts';
 import type { IncomingMessage } from 'node:http';
 
@@ -45,7 +45,7 @@ const server=createServer(async(req,res)=>{
       const b=await body(req);
       const e=mockEvent(room,String(b.userId??'viewer_1'),String(b.nickname??'测试观众'),String(b.type??'JOIN') as EventType,typeof b.detail==='string'?b.detail:undefined);
       const r=game.apply(e);snapshot();
-      if(r.effects.length&&!r.duplicate)sendEffect({type:'effect',eventId:r.eventId,userId:e.user.id,nickname:r.state.players.find(p=>p.userId===e.user.id)?.nickname??'新朋友',effects:r.effects,revision:r.state.revision,test:true});
+      if(r.effects.length&&!r.duplicate)sendEffect({type:'effect',eventId:r.eventId,userId:e.user.id,nickname:r.state.players.find(p=>p.userId===e.user.id)?.nickname??safeNickname(e.user.nickname),effects:r.effects,revision:r.state.revision,test:true});
       return json(r);
     }
     if(req.method==='POST'&&path==='/api/control') {

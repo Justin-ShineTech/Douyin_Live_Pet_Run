@@ -1,0 +1,46 @@
+name: Proposal demo (mock only)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/proposal-demo.yml'
+permissions:
+  contents: read
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run verify
+      - name: Install recording tools
+        run: |
+          npm install --no-save --package-lock=false playwright@1.62.1
+          npx playwright install --with-deps chromium
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-cjk ffmpeg
+      - name: Record a complete mock run
+        run: |
+          PORT=18765 MOCK_DB_PATH=:memory: node services/live-gateway/server.ts > demo-server.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in {1..30}; do
+            curl --fail --silent --show-error http://127.0.0.1:18765/api/state && break
+            sleep 1
+          done
+          PORT=18765 node scripts/capture-proposal-demo.cjs
+          ffmpeg -hide_banner -loglevel error -i demo-output/capture.webm -c:v libx264 -pix_fmt yuv420p -crf 23 -movflags +faststart -an demo-output/Morning_Grove_Pet_Run_Proposal_Demo.mp4
+          ffprobe -v error -show_entries stream=width,height,codec_name:format=duration,size -of json demo-output/Morning_Grove_Pet_Run_Proposal_Demo.mp4
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: proposal-demo
+          path: |
+            demo-output/Morning_Grove_Pet_Run_Proposal_Demo.mp4
+            demo-output/qa.json
+          retention-days: 3

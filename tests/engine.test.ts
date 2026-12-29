@@ -58,3 +58,21 @@ test('昵称基础清洗与免费弹幕指令',()=>{
  assert.deepEqual(g.apply(mockEvent('r','a','正常','COMMENT','挥手')).effects,['greet_wave']);
  }finally{g.close();}
 });
+
+test('点赞与关注产生独立可见反馈，不自动加入、不改变竞技状态且幂等',()=>{
+ const g=new GameEngine();try{
+  const like=mockEvent('r','guest','路过伙伴','LIKE'), follow=mockEvent('r','guest','路过伙伴','FOLLOW');
+  assert.deepEqual(g.apply(like).effects,['like_heart']);
+  assert.deepEqual(g.apply(follow).effects,['follow_welcome']);
+  assert.deepEqual(g.apply(like).effects,[]);
+  assert.equal(g.snapshot('r').players.length,0);
+  g.apply(mockEvent('r','guest','路过伙伴','COMMENT','加入'));
+  const before=g.snapshot('r');
+  g.apply(mockEvent('r','guest','路过伙伴','LIKE'));
+  g.apply(mockEvent('r','guest','路过伙伴','FOLLOW'));
+  const after=g.snapshot('r');
+  assert.deepEqual(after.players,before.players);
+  assert.equal(after.speed,before.speed);
+  assert.equal(after.lapProgress,before.lapProgress);
+ }finally{g.close();}
+});

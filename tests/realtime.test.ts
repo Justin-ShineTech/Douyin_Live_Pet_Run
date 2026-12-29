@@ -32,6 +32,11 @@ test('local HTTP + WS: join, gift, auto progress, pause, reconnect and mock ACK'
     assert((await fetch(endpoint+'/')).ok);assert((await fetch(endpoint+'/characters/fox_plain_run.png')).ok);
     const ws=new WebSocket('ws://127.0.0.1:'+port+'/ws');wsList.push(ws);
     ws.on('message',data=>seen.push(JSON.parse(data.toString())));await once(ws,'open');await waitFor(()=>seen.some(e=>e.type==='snapshot'));
+    const follow=await post('/api/mock',{userId:'guest',nickname:'路过伙伴',type:'FOLLOW'});
+    assert.equal(follow.state.players.length,0);
+    await waitFor(()=>seen.some(e=>e.type==='effect'&&e.eventId===follow.eventId&&e.nickname==='路过伙伴'&&e.effects.includes('follow_welcome')));
+    const like=await post('/api/mock',{userId:'guest',nickname:'路过伙伴',type:'LIKE'});
+    await waitFor(()=>seen.some(e=>e.type==='effect'&&e.eventId===like.eventId&&e.effects.includes('like_heart')));
     const gift=await post('/api/mock',{userId:'u',nickname:'测试',type:'GIFT',detail:'mock_scarf'});
     assert.equal(gift.state.players[0].outfitId,'scarf_mint');assert.equal(gift.rendererConfirmed,false);
     await waitFor(()=>seen.some(e=>e.type==='effect'&&e.eventId===gift.eventId));
