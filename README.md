@@ -1,0 +1,40 @@
+# 晨光森林跑团 · Morning Grove Pet Run
+
+原创 2.5D 抖音互动跑团游戏。当前为 **v0.2 本地可视化 MVP**：Phaser 3 场景 + React 主播台 + Node/TypeScript + SQLite + WebSocket。所有礼物事件都是 Mock，不连接真实抖音、不接触真实账号或交易。
+
+## Windows 启动
+要求 Node.js 24+（已在 Linux Node 24.24.0 上开发与验证；Windows 实机待测）。
+```sh
+npm ci
+npm run build
+npm start
+```
+打开 **http://127.0.0.1:8765** 主播台；点击「打开直播画面」或打开 **http://127.0.0.1:8765/game** 获取独立 9:16 游戏输出。端口可通过 PORT 环境变量设置。程序仅在本机 loopback 监听。
+
+### 快速体验
+1. 点击「弹幕加入」，昵称对应的原创枫果出现。
+2. 点击「开始 / 继续」，角色开始循环跑步，圈数随真实时间推进。每轮 5 圈，领跑员自动轮换。
+3. 点击「礼物 · 薄荷围巾」：模拟新成员加入或现有角色换装，再显示感谢反馈。确认标记只表示本地 mock 画面已渲染，不是抖音履约。
+4. 点击「＋ 10 位测试成员」增加队伍人数。100 人为逻辑上限，当前可见约 16 名，近期互动优先展示。
+5. 可暂停、开启下一轮、关闭自动下一轮。重启恢复 mock SQLite 状态；程序默认使用 data/mock.sqlite。备份、删除测试数据前请确认。
+
+可通过 `?renderer=canvas` 强制 Phaser Canvas 渲染，用于兼容诊断。正常运行优先 Phaser AUTO/WebGL。此版本启动后仅模拟事件，没有真实礼物采集、音频服务或无人直播。
+
+## 验证
+```sh
+npm run verify
+```
+包含 TypeScript 类型检查、前端构建、Node 单元测试/本地 HTTP+WS 集成测试。浏览器端验收记录见 docs/checkpoint.md。
+
+## 目录
+- docs/decisions.md：批准的产品决策与外部待确认项
+- docs/development-plan.md / docs/art-bible.md：原开发计划及美术规范
+- docs/checkpoint.md：进展、测试、已知限制及下一步
+- packages/protocol/ / packages/game-engine/：内部 Mock 合同、事务业务核心
+- services/live-gateway/：本地 HTTP、WS、自动 tick 及 Mock 事件
+- apps/game-client/：Phaser 游戏、React 主播台与独立输出
+- assets/original/：AI 原创概念稿、动画预览和经过固定网格打包的原型素材
+- scripts/assets/build-preview.sh：ImageMagick 预览素材可重复格式转换（无需运行即可使用已提交的 runtime）
+- tests/：业务、事件与实时接口测试
+
+正式角色模型/独立配件图层/待机动画、多地图与物种、本地 CosyVoice、抖音获授权 Adapter、官方履约、Windows EXE、直播伴侣合成与平台审核仍需完成。不依赖付费竞赛；诚实、原创、测试与实况隔离。音效及音乐还未加入。
