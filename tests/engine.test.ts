@@ -76,3 +76,22 @@ test('点赞与关注产生独立可见反馈，不自动加入、不改变竞�
   assert.equal(after.lapProgress,before.lapProgress);
  }finally{g.close();}
 });
+
+test('China-time monthly asset reset, persistent migration and stale event rejection',()=>{
+ const monthEnd=Date.parse('2026-12-31T15:59:59Z');let now=monthEnd;
+ const g=new GameEngine(':memory:',()=>now);
+ try{
+  const old={...mockEvent('r','u','小狐狸','GIFT','mock_scarf'),occurredAt:now};
+  g.apply(old);g.control('r','start');g.tick('r',10);
+  const before=g.snapshot('r');assert.equal(before.assetPeriod,'2026-12');
+  assert.equal(before.players[0].outfitId,'scarf_mint');assert.equal(before.players[0].totalLaps,1);
+  now+=1000;
+  const reset=g.snapshot('r');assert.equal(reset.assetPeriod,'2027-01');
+  assert.equal(reset.players.length,0);assert.equal(reset.phase,'lobby');assert.equal(reset.round,before.round+1);
+  assert.ok(reset.revision>before.revision);
+  assert.throws(()=>g.apply(old),/跨月/);
+  const newEvent={...mockEvent('r','u','小狐狸','JOIN'),occurredAt:now};
+  assert.equal(g.apply(newEvent).state.players[0].totalLaps,0);
+  assert.equal(g.snapshot('r').players[0].outfitId,null);
+ }finally{g.close();}
+});

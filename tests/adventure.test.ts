@@ -23,10 +23,10 @@ test('terrain and stage transitions are continuous',()=>{
 });
 test('automatic jumps are spatial and return to the trail',()=>{
   for(const o of OBSTACLES){
-    assert.equal(jumpHeight(o.x-147),0);
-    assert.equal(jumpHeight(o.x),111);
-    assert.equal(jumpHeight(o.x+147),0);
-    assert.ok(jumpHeight(o.x+73)>60);
+    assert.equal(jumpHeight(o.x-o.half),0);
+    assert.equal(jumpHeight(o.x),o.height);
+    assert.equal(jumpHeight(o.x+o.half),0);
+    assert.ok(jumpHeight(o.x+o.half/2)>o.height*.6);
   }
 });
 test('camera follows real progress without teleporting; every formation slot has a lane',()=>{
@@ -46,3 +46,5 @@ test('panorama changes over an overlap instead of snapping at a boundary',()=>{
   const after=sceneryBlend(STAGE_LENGTH+START_X-785);
   assert.equal(after.first,1);assert.equal(after.mix,0);
 });
+
+test('five biomes feature distinct spatial motion profiles',()=>{assert.ok(new Set(OBSTACLES.map(o=>o.kind)).size>=8);assert.ok(new Set(OBSTACLES.map(o=>o.half)).size>3);assert.ok(new Set(OBSTACLES.map(o=>o.height)).size>5);});

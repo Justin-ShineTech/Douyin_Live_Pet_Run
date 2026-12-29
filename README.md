@@ -1,6 +1,6 @@
 # 晨光森林跑团 · Morning Grove Pet Run
 
-原创 2.5D 抖音互动跑团游戏。当前为 **v0.3 横向卷轴冒险 MVP**：Phaser 3 场景 + React 主播台 + Node/TypeScript + SQLite + WebSocket。所有礼物事件都是 Mock，不连接真实抖音、不接触真实账号或交易。
+原创 2.5D 抖音互动跑团游戏。当前为 **v0.4 冒险与本地语音 MVP**：Phaser 3 场景 + React 主播台 + Node/TypeScript + SQLite + WebSocket。所有礼物事件都是 Mock，不连接真实抖音、不接触真实账号或交易。
 
 ## Windows 启动
 要求 Node.js 24+（已在 Linux Node 24.24.0 上开发与验证；Windows 实机待测）。
@@ -16,9 +16,9 @@ npm start
 2. 点击「开始 / 继续」，角色沿真实世界坐标向右移动，镜头跟随，自动越过圆木与石头。五个连续区域（森林、溪谷、山野、水晶洞、云端花原），每区域 3600 逻辑像素，领跑员每区域轮换。
 3. 点击「礼物 · 薄荷围巾」：模拟新成员加入或现有角色换装，再显示感谢反馈。确认标记只表示本地 mock 画面已渲染，不是抖音履约。
 4. 点击「＋ 10 位测试成员」增加队伍人数。100 人为逻辑上限，当前可见约 16 名，近期互动优先展示。
-5. 可暂停、开启下一轮、关闭自动下一轮。重启恢复 mock SQLite 状态；程序默认使用 data/mock.sqlite。备份、删除测试数据前请确认。
+5. 可暂停、开启下一轮、关闭自动下一轮。重启恢复 mock SQLite 状态；程序默认使用 data/mock.sqlite。本月记录与装扮按中国时区月初重置（仅本地 Mock）。备份、删除测试数据前请确认。
 
-可通过 `?renderer=canvas` 强制 Phaser Canvas 渲染，用于兼容诊断。正常运行优先 Phaser AUTO/WebGL。此版本启动后仅模拟事件，没有真实礼物采集、音频服务或无人直播。
+可通过 `?renderer=canvas` 强制 Phaser Canvas 渲染，用于兼容诊断。正常运行优先 Phaser AUTO/WebGL。此版本启动后仅模拟事件，没有真实礼物采集或无人直播。v0.4 提供可选本地语音。
 
 ## 验证
 ```sh
@@ -37,7 +37,9 @@ npm run verify
 - scripts/assets/build-preview.sh：ImageMagick 预览素材可重复格式转换（无需运行即可使用已提交的 runtime）
 - tests/：业务、事件、路线几何与实时接口测试
 
-正式角色模型/独立配件图层/待机动画、正式地图及更多物种、本地 CosyVoice、抖音获授权 Adapter、官方履约、Windows EXE、直播伴侣合成与平台审核仍需完成。不依赖付费竞赛；诚实、原创、测试与实况隔离。音效及音乐还未加入。
+正式角色模型/独立配件图层/待机动画、正式地图及更多物种、CosyVoice 权重与实际推理部署、抖音获授权 Adapter、官方履约、Windows EXE、直播伴侣合成与平台审核仍需完成。不依赖付费竞赛；诚实、原创、测试与实况隔离。音效及音乐还未加入。
+
+本地语音：在主播台点击「启用本页语音」和「试听」；默认 Windows 本地普通话 SAPI（需要安装中文语音），可选 CosyVoice3 bridge，单一输出窗口、声量及一键静音。具体配置见 [本地语音规范](docs/audio-voice-spec.md)。未安装可用语音时画面与互动仍正常运行。
 
 ### 玩法评估演示录制（纯 Mock）
 

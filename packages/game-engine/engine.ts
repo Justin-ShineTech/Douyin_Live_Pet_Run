@@ -9,19 +9,23 @@ export interface Player {
 export interface RoomState {
   roomId: string; round: number; phase: 'lobby'|'running'|'paused'|'finished'; lap: number; lapTarget: number;
   lapDistance: number; lapProgress: number; speed: number; leaderId: string|null;
-  players: Player[]; revision: number;
+  players: Player[]; revision: number; assetPeriod: string;
 }
 interface EventResult {
   duplicate: boolean; effects: string[]; state: RoomState; eventId: string;
   rendererConfirmed: false; test: true;
 }
 const MAX_PLAYERS = 100;
-const newRoom = (roomId: string): RoomState => ({
-  roomId,round:1,phase:'lobby',lap:0,lapTarget:5,lapDistance:100,lapProgress:0,speed:10,leaderId:null,players:[],revision:0
+// Platform operating calendar: Asia/Shanghai (UTC+8), not the host OS timezone.
+export const assetPeriod=(now:number)=>new Date(now+8*3600000).toISOString().slice(0,7);
+const newRoom = (roomId: string,period:string): RoomState => ({
+  roomId,round:1,phase:'lobby',lap:0,lapTarget:5,lapDistance:100,lapProgress:0,speed:10,leaderId:null,players:[],revision:0,assetPeriod:period
 });
 export class GameEngine {
   private db: DatabaseSync;
-  constructor(path = ':memory:') {
+  private readonly clock:()=>number;
+  constructor(path = ':memory:',clock=Date.now) {
+    this.clock=clock;
     this.db = new DatabaseSync(path);
     this.db.exec(`
     PRAGMA foreign_keys=ON;
@@ -36,10 +40,24 @@ export class GameEngine {
     try { const result=fn(); this.db.exec('COMMIT'); return result; }
     catch(error) { this.db.exec('ROLLBACK'); throw error; }
   }
-  snapshot(roomId: string): RoomState {
+  snapshot(roomId: string): RoomState {return this.txn(()=>this.load(roomId));}
+  private load(roomId:string):RoomState {
     if (!isRoomId(roomId)) throw new Error('无效房间');
     const row = this.db.prepare('SELECT state FROM rooms WHERE room_id=?').get(roomId);
-    return row ? JSON.parse(String(row.state)) as RoomState : newRoom(roomId);
+    const period=assetPeriod(this.clock());
+    if(!row)return newRoom(roomId,period);
+    const s=JSON.parse(String(row.state)) as RoomState;
+    if(!s.assetPeriod && s.players.every(p=>assetPeriod(p.joinedAt)===period)){
+      // Migrate legacy test data only when all known participants are from this month.
+      s.assetPeriod=period;this.save(s);return s;
+    }
+    if(s.assetPeriod!==period){
+      const reset=newRoom(roomId,period);
+      reset.round=s.round+1;reset.revision=s.revision;
+      this.db.prepare('DELETE FROM ledger WHERE room_id=?').run(roomId);
+      this.save(reset);return reset;
+    }
+    return s;
   }
   private save(s: RoomState) {
     s.revision++;
@@ -57,7 +75,8 @@ export class GameEngine {
   apply(input: unknown): EventResult {
     const e=parseMockEvent(input);
     return this.txn(()=>{
-      const s=this.snapshot(e.roomId);
+      const s=this.load(e.roomId);
+      if(assetPeriod(e.occurredAt)!==s.assetPeriod)throw new Error('过期或跨月模拟事件');
       const previous=this.db.prepare('SELECT effects FROM ledger WHERE room_id=? AND event_id=?').get(e.roomId,e.eventId);
       const response=(duplicate: boolean,effects: string[]):EventResult=>({duplicate,effects,state:s,eventId:e.eventId,rendererConfirmed:false,test:true});
       if (previous) return response(true,[]);
@@ -83,7 +102,7 @@ export class GameEngine {
   }
   control(roomId: string,action:'start'|'pause'|'next'|'leader',userId?:string): RoomState {
     return this.txn(()=>{
-      const s=this.snapshot(roomId);
+      const s=this.load(roomId);
       switch(action) {
         case 'start':
           if(s.phase==='finished') throw new Error('请先开启下一轮');
@@ -103,7 +122,7 @@ export class GameEngine {
   tick(roomId: string,seconds:number): RoomState {
     if(!Number.isFinite(seconds)||seconds<0||seconds>300) throw new Error('无效模拟步长');
     return this.txn(()=>{
-      const s=this.snapshot(roomId);
+      const s=this.load(roomId);
       if(s.phase!=='running'||seconds===0||s.players.length===0) return s;
       const step=Math.min(seconds*s.speed,(s.lapTarget-s.lap)*s.lapDistance-s.lapProgress);
       s.lapProgress+=step;

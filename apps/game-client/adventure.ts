@@ -7,11 +7,11 @@ export const STAGE_LENGTH=3600;
 export const START_X=820;
 export const LANE_Y=[1180,1300,1420,1540] as const;
 export const ROUTE=[
-  {name:'晨光林径',art:'adventure_grove',color:0xc5e0ac,amplitude:36},
-  {name:'蘑菇溪谷',art:'adventure_creek',color:0xa6ddd3,amplitude:52},
-  {name:'琥珀山野',art:'adventure_ridge',color:0xe5c78f,amplitude:76},
-  {name:'萤光水晶洞',art:'adventure_cavern',color:0xb8c9ec,amplitude:64},
-  {name:'云端花原',art:'adventure_cloud',color:0xd6d4a3,amplitude:48},
+  {name:'晨光林径',art:'adventure_grove',color:0xc5e0ac,amplitude:36,feature:'林间圆木与小石'},
+  {name:'蘑菇溪谷',art:'adventure_creek',color:0xa6ddd3,amplitude:52,feature:'木桥·溪流踏石'},
+  {name:'琥珀山野',art:'adventure_ridge',color:0xe5c78f,amplitude:76,feature:'山脊岩阶'},
+  {name:'萤光水晶洞',art:'adventure_cavern',color:0xb8c9ec,amplitude:64,feature:'晶簇·洞穴石径'},
+  {name:'云端花原',art:'adventure_cloud',color:0xd6d4a3,amplitude:48,feature:'浮云台·花原弹跳'},
 ] as const;
 export const TOTAL_LENGTH=ROUTE.length*STAGE_LENGTH;
 export function clamp(x:number,min:number,max:number){return Math.max(min,Math.min(max,x));}
@@ -29,17 +29,30 @@ export function terrainY(worldX:number){
   return -stage.amplitude*Math.sin(Math.PI*t)**2*(.65+.35*Math.cos(4*Math.PI*t));
 }
 export function laneY(worldX:number,lane:number){return LANE_Y[lane]+terrainY(worldX);}
-export const OBSTACLES=ROUTE.flatMap((_,i)=>[1100,2540].map((x,j)=>({
-  x:START_X+i*STAGE_LENGTH+x,kind:(i+j)%2===0?'log':'stone' as 'log'|'stone'
+export const FEATURES={
+  log:{half:147,height:111},stone:{half:147,height:111},
+  bridge:{half:230,height:24},stepping:{half:190,height:96},
+  ridge:{half:190,height:145},crystal:{half:180,height:126},
+  cloud:{half:220,height:156},spring:{half:188,height:138}
+} as const;
+export type FeatureKind=keyof typeof FEATURES;
+const FEATURES_BY_STAGE:readonly (readonly FeatureKind[])[]=[
+  ['log','stone'],['bridge','stepping'],['ridge','log'],['crystal','stone'],['cloud','spring']
+];
+export const OBSTACLES=FEATURES_BY_STAGE.flatMap((kinds,i)=>kinds.map((kind,j)=>({
+  x:START_X+i*STAGE_LENGTH+[1100,2540][j],kind,...FEATURES[kind]
 })));
-export function jumpHeight(worldX:number){
-  const half=147;
-  for(const obstacle of OBSTACLES){
-    const d=Math.abs(worldX-obstacle.x);
-    if(d<half)return 111*Math.sin(Math.PI*(d+half)/(2*half));
+export function motionAt(worldX:number){
+  for(const o of OBSTACLES){
+    const d=worldX-o.x;
+    if(Math.abs(d)<o.half){
+      const t=(d+o.half)/(2*o.half);
+      return {kind:o.kind,height:o.height*Math.sin(Math.PI*t),progress:t,airborne:o.kind!=='bridge'};
+    }
   }
-  return 0;
+  return {kind:null,height:0,progress:0,airborne:false};
 }
+export function jumpHeight(worldX:number){return motionAt(worldX).height;}
 export function followCamera(worldX:number,previous:number,delta:number){
   const target=clamp(worldX-785+Math.sin((worldX-START_X)/420)*62,0,TOTAL_LENGTH+140);
   return previous+(target-previous)*(1-Math.exp(-Math.max(0,delta)/220));
