@@ -3,7 +3,7 @@
 
 ## 0. 恢复工作的方法
 - 仓库：Justin-ShineTech/Douyin_Live_Pet_Run（已授权公开源码与原创素材）。
-- 当前产品版本 v0.4.0；已验证的代码基线 `0bd8f40897350179dbc1defaeffe9787c6c1a164`，随后仅写入 QA/交接文档及保存已生成的素材。以当前 main 实际内容为准，切换账号后先检查仓库状态、远端 HEAD 和最新提交，不要覆盖别人的改动。
+- v0.5.0 首批开发在 `codex/v0.5-visual`，实测源码为 `f3071fe783a07179db15855e22dbbe5b0b5a0b1a`。`main` 的 v0.4 交接基线为 `ae8c7bc2301f6ffbef2eebd16907311de94039c3`。恢复工作时检查远端分支和最新提交。
 - 阅读顺序：AGENTS.md（执行规则）→ 本文 → [decisions.md](decisions.md) → [checkpoint.md](checkpoint.md) → [roadmap.md](roadmap.md) → [platform-integration.md](platform-integration.md) → [development-plan.md](development-plan.md) / [art-bible.md](art-bible.md) / [audio-voice-spec.md](audio-voice-spec.md)。
 - 在已有 Git 工作区从 main 同步；没有工作区：
   ```bash
@@ -25,6 +25,8 @@
 - 用户已确认公开代码及原创素材，但未授权公开真实账号信息、真实昵称、数据库、持久化认证、私人文件及飞书提交链接。
 
 ## 2. 目前已经做到
+- v0.5 首批完成五区域场景和编队改进。单人放大、密集编队昵称移到脚下、满队时固定优先展示领跑和近期互动成员。溪谷曲线水路、脚底对齐的木桥、分色路面及中景视差已在 Windows Chrome 的 Canvas 和 WebGL 浏览器画面中检查。
+- 自动换轮预留完成播报窗口，最长 18 秒，手动换轮仍即时。Windows 普通话 SAPI 已能实际生成 WAV。完成播报等待、音频独占和礼物确认在浏览器用静音测试 WAV 验证。见 [本轮验收](checkpoint.md)。
 - TypeScript / Node 24 / SQLite / React 19 / Phaser 3 / WebSocket / Vite。不是 Unity、Godot 或实时 3D。
 - 仅本地 Mock：前端模拟加入、挥手、关注、点赞、礼物薄荷围巾/团队欢呼；服务器校验身份、幂等、房间、事务，真实授权接口尚未接入。有效期按中国时区自然月，月初清空 Mock 记录和装扮。
 - 100 人逻辑容量，最多 16 可见，领跑和近期互动优先，同一人稳定 ID 不重复生成；每轮 5 区域、总 18000 逻辑像素、约 50 秒，领跑轮换。成员记录不按消费或里程排名。
@@ -36,19 +38,20 @@
 | 模块 | 主要位置 | 责任 |
 |---|---|---|
 | 入口与主播台 | apps/game-client/main.tsx、styles.css | 9:16 预览、控制、Mock 按钮、语音面板 |
-| 地图与渲染 | apps/game-client/adventure.ts、scene.ts | 五区域、地形/动作/镜头、可见效果 POST_RENDER 确认 |
+| 地图与渲染 | apps/game-client/adventure.ts、world-art.ts、scene.ts | 五区域、分层地图与地形、编队、镜头、可见效果 POST_RENDER 确认 |
 | 语音客户端 | apps/game-client/voice.ts | AudioContext、独占窗口、取消旧轮语音 |
 | 实时协议 | packages/protocol/events.ts、realtime.ts | Mock 合同、事件及 ACK 消息 |
 | 游戏规则 | packages/game-engine/engine.ts、renderer-ack.ts | SQLite、房间隔离、月重置、去重、回合及确认 |
 | 音频引擎 | packages/audio-engine/catalog.ts、queue.ts | 固定安全普通话、去重/优先/时效 |
 | 网关 | services/live-gateway/server.ts、mock.ts | loopback HTTP/WS、tick、语音 owner/ACK gate |
 | TTS | services/local-voice/provider.ts、cosyvoice_bridge.py | Windows SAPI/可选本地 CosyVoice bridge |
-| 测试 | tests/*.test.ts、scripts/smoke-voice.cjs、scripts/capture-proposal-demo.cjs | 单测、HTTP/WS、实际 Chromium 录屏及语音 fixture |
+| 测试 | tests/*.test.ts、scripts/smoke-visual.cjs、scripts/smoke-voice.cjs、scripts/capture-proposal-demo.cjs | 单测、HTTP/WS、360×640 截图、Chromium 录屏和语音 fixture |
 | 美术 | assets/original/ASSETS.md、source/、previews/、runtime/ | 概念、转面、GIF、完整全景源图、现成预览图集 |
 
 原始设计素材、运行时 PNG/WebP 以及原型 GIF 均位于仓库资产目录；素材溯源和命名见 ASSETS.md。无需从原 ChatGPT 账号复制素材才能运行游戏。不要假设存在 Blender/Maya 模型、骨骼、透明独立换装层、兔子/云朵角色正式资产，它们仍需制作。
 
 ## 4. 验证与发布证据
+- v0.5 的 Windows 本地验证和后续工作见 [最新检查点](checkpoint.md)。下面保留 v0.4 的基线证据。
 - 代码：`npm run verify`，20/20 Node 单元/HTTP+WS 检查通过。
 - GitHub Actions 运行 [52490013318](https://github.com/Justin-ShineTech/Douyin_Live_Pet_Run/actions/runs/52490013318)：v0.4 浏览器静音 WAV、独占、ACK gate，页面异常 0；65.07 秒 540×960 无音轨 H.264 实机录屏，5 区域结算，10/10 POST_RENDER Mock ACK。
 - HTTP 内存库短时压力：100 人、10 并发，1100/1100 请求成功，P50 15.6 ms、P95 47.0 ms、max 101.4 ms。不含真实接口/图像 FPS/实际语音推理/长时压力。QA 摘要在 docs/qa/。
@@ -57,5 +60,5 @@
 - 当前游戏和语音仅本地模拟，不能据此宣称已上线或真实履约。
 
 ## 5. 接着做什么
-从 [roadmap.md](roadmap.md) 的 v0.5 第一批任务开始。先验证新环境，按可独立测试的小批次实现，不等待平台审核才继续美术/本地功能；正式 API 能力、提交/开播、付费、私密账号操作等需用户和平台许可。
+从 [roadmap.md](roadmap.md) 继续 P0，下一批先按 [美术规范](art-bible.md) 制作和验收枫果五套独立动作，再扩充兔子、云朵精灵。CosyVoice3 需要本地模型、许可明确的音色以及目标直播机。平台账号和提交沿用 [平台交接](platform-integration.md) 的授权范围。
 每次完成：运行测试，检查实际画面/音频（若设备不可用标注）、补充 checkpoint 和对应文档、同步 GitHub。任何限额/切换账号都以已提交的仓库为交接点。不要用 "自动化全通过" 代替真实视觉、音质或授权验收。
