@@ -1,0 +1,60 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {GameEngine} from '../packages/game-engine/engine.ts';
+import {mockEvent} from '../services/live-gateway/mock.ts';
+
+test('首次加入、相同事件幂等和同人重复加入',()=>{
+ const g=new GameEngine();
+ try { const e=mockEvent('r','u','小橘子','JOIN');assert.deepEqual(g.apply(e).effects,['join_leaf']);
+ assert.equal(g.apply(e).duplicate,true); assert.deepEqual(g.apply(mockEvent('r','u','小橘子','JOIN')).effects,[]);
+ assert.equal(g.snapshot('r').players.length,1); } finally{g.close();}
+});
+test('礼物入队并换装、非业务ACK、未知礼物拒绝',()=>{
+ const g=new GameEngine(); try{
+ const e=mockEvent('r','u','橘子','GIFT','mock_scarf');const r=g.apply(e);
+ assert.equal(r.state.players[0].outfitId,'scarf_mint');assert.deepEqual(r.effects,['join_leaf','equip_scarf']);assert.equal(r.rendererConfirmed,false);
+ assert.deepEqual(g.apply(e).effects,[]);assert.throws(()=>g.apply(mockEvent('r','u','橘子','GIFT','unknown')));
+ assert.equal(g.snapshot('r').players.length,1);
+ }finally{g.close();}
+});
+test('房间隔离与测试事件边界',()=>{
+ const g=new GameEngine();try{
+ const e=mockEvent('a','u','昵称','JOIN');g.apply(e);g.apply({...e,roomId:'b'});
+ assert.equal(g.snapshot('a').players.length,1);assert.equal(g.snapshot('b').players.length,1);
+ assert.throws(()=>g.apply({...e,source:'official',test:false}));assert.throws(()=>g.apply({...e,roomId:'../bad'}));
+ }finally{g.close();}
+});
+test('启动暂停、轮换领跑、5圈结算、下一轮保留成员',()=>{
+ const g=new GameEngine();try{
+ g.apply(mockEvent('r','a','A','JOIN'));g.apply(mockEvent('r','b','B','JOIN'));
+ g.control('r','start');assert.equal(g.tick('r',10).leaderId,'b');g.control('r','pause');
+ assert.equal(g.tick('r',10).lap,1);g.control('r','start');
+ const finish=g.tick('r',40);assert.equal(finish.phase,'finished');assert.equal(finish.lap,5);
+ assert.equal(finish.players[0].totalLaps,5);assert.equal(finish.players[0].totalDistance,500);
+ const next=g.control('r','next');assert.equal(next.round,2);assert.equal(next.lap,0);assert.equal(next.players[0].totalLaps,5);
+ }finally{g.close();}
+});
+test('100人模拟容量，拒绝溢出且事务不污染',()=>{
+ const g=new GameEngine();try{
+ for(let i=0;i<100;i++)g.apply(mockEvent('r','u'+i,'伙伴'+i,'JOIN'));
+ assert.throws(()=>g.apply(mockEvent('r','overflow','额外','JOIN')));
+ assert.equal(g.snapshot('r').players.length,100);
+ g.control('r','start');assert.equal(g.tick('r',50).phase,'finished');
+ }finally{g.close();}
+});
+test('SQLite 重启保存; 已应用礼物不重复创建',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'pet-run-'));const path=join(dir,'test.sqlite');let g=new GameEngine(path);
+ try {const event=mockEvent('r','u','狐狸','GIFT','mock_scarf');g.apply(event);g.close();g=new GameEngine(path);
+ assert.equal(g.snapshot('r').players[0].outfitId,'scarf_mint');assert.equal(g.apply(event).duplicate,true);}
+ finally{g.close();rmSync(dir,{recursive:true,force:true});}
+});
+test('昵称基础清洗与免费弹幕指令',()=>{
+ const g=new GameEngine();try{
+ g.apply(mockEvent('r','a','https://www.example.invalid','COMMENT','加入'));
+ assert.equal(g.snapshot('r').players[0].nickname,'新朋友');
+ assert.deepEqual(g.apply(mockEvent('r','a','正常','COMMENT','挥手')).effects,['greet_wave']);
+ }finally{g.close();}
+});

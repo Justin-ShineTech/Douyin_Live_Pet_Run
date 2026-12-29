@@ -1,0 +1,125 @@
+import { DatabaseSync } from 'node:sqlite';
+import { GIFT_RULES, parseMockEvent, isRoomId } from '../protocol/events.ts';
+import type { MockEvent } from '../protocol/events.ts';
+
+export interface Player {
+  userId: string; nickname: string; skinId: 'fox'; outfitId: string|null;
+  joinedAt: number; status: 'active'|'idle'; totalLaps: number; totalDistance: number;
+}
+export interface RoomState {
+  roomId: string; round: number; phase: 'lobby'|'running'|'paused'|'finished'; lap: number; lapTarget: number;
+  lapDistance: number; lapProgress: number; speed: number; leaderId: string|null;
+  players: Player[]; revision: number;
+}
+interface EventResult {
+  duplicate: boolean; effects: string[]; state: RoomState; eventId: string;
+  rendererConfirmed: false; test: true;
+}
+const MAX_PLAYERS = 100;
+const newRoom = (roomId: string): RoomState => ({
+  roomId,round:1,phase:'lobby',lap:0,lapTarget:5,lapDistance:100,lapProgress:0,speed:10,leaderId:null,players:[],revision:0
+});
+export class GameEngine {
+  private db: DatabaseSync;
+  constructor(path = ':memory:') {
+    this.db = new DatabaseSync(path);
+    this.db.exec(`
+    PRAGMA foreign_keys=ON;
+    CREATE TABLE IF NOT EXISTS rooms (room_id TEXT PRIMARY KEY, state TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS ledger (room_id TEXT NOT NULL, event_id TEXT NOT NULL,
+      effects TEXT NOT NULL, PRIMARY KEY(room_id,event_id));
+    `);
+  }
+  close() { this.db.close(); }
+  private txn<T>(fn:()=>T):T {
+    this.db.exec('BEGIN IMMEDIATE');
+    try { const result=fn(); this.db.exec('COMMIT'); return result; }
+    catch(error) { this.db.exec('ROLLBACK'); throw error; }
+  }
+  snapshot(roomId: string): RoomState {
+    if (!isRoomId(roomId)) throw new Error('无效房间');
+    const row = this.db.prepare('SELECT state FROM rooms WHERE room_id=?').get(roomId);
+    return row ? JSON.parse(String(row.state)) as RoomState : newRoom(roomId);
+  }
+  private save(s: RoomState) {
+    s.revision++;
+    this.db.prepare('INSERT INTO rooms(room_id,state) VALUES(?,?) ON CONFLICT(room_id) DO UPDATE SET state=excluded.state').run(s.roomId,JSON.stringify(s));
+  }
+  private join(s: RoomState,e: MockEvent): Player {
+    const existing=s.players.find(p=>p.userId===e.user.id);
+    if (existing) return existing;
+    if (s.players.length>=MAX_PLAYERS) throw new Error('模拟房间人数已满');
+    const p: Player={userId:e.user.id,nickname:e.user.nickname,skinId:'fox',outfitId:null,joinedAt:e.occurredAt,status:'active',totalLaps:0,totalDistance:0};
+    s.players.push(p);
+    if (!s.leaderId) s.leaderId=p.userId;
+    return p;
+  }
+  apply(input: unknown): EventResult {
+    const e=parseMockEvent(input);
+    return this.txn(()=>{
+      const s=this.snapshot(e.roomId);
+      const previous=this.db.prepare('SELECT effects FROM ledger WHERE room_id=? AND event_id=?').get(e.roomId,e.eventId);
+      const response=(duplicate: boolean,effects: string[]):EventResult=>({duplicate,effects,state:s,eventId:e.eventId,rendererConfirmed:false,test:true});
+      if (previous) return response(true,[]);
+      let effects: string[]=[];
+      const joined=s.players.some(p=>p.userId===e.user.id);
+      if(e.type==='JOIN'||(e.type==='COMMENT'&&e.comment?.text==='加入')||e.type==='GIFT') {
+        const p=this.join(s,e);
+        if(!joined) effects.push('join_leaf');
+        if(e.type==='GIFT'&&e.gift) {
+          const rule=GIFT_RULES[e.gift.id];
+          if(rule.outfitId) p.outfitId=rule.outfitId;
+          effects.push(rule.effectId);
+        }
+      }
+      if(e.type==='COMMENT'&&e.comment?.text==='挥手'&&joined) effects.push('greet_wave');
+      // LIKE is recorded but not translated into automatic paid/competitive advantage.
+      this.save(s);
+      this.db.prepare('INSERT INTO ledger(room_id,event_id,effects) VALUES(?,?,?)').run(e.roomId,e.eventId,JSON.stringify(effects));
+      return response(false,effects);
+    });
+  }
+  control(roomId: string,action:'start'|'pause'|'next'|'leader',userId?:string): RoomState {
+    return this.txn(()=>{
+      const s=this.snapshot(roomId);
+      switch(action) {
+        case 'start':
+          if(s.phase==='finished') throw new Error('请先开启下一轮');
+          s.phase='running'; break;
+        case 'pause':
+          if(s.phase==='running') s.phase='paused'; break;
+        case 'next':
+          s.round++; s.lap=0; s.lapProgress=0; s.phase='running'; break;
+        case 'leader':
+          if(!s.players.some(p=>p.userId===userId&&p.status==='active')) throw new Error('无效领跑员');
+          s.leaderId=userId!; break;
+        default: throw new Error('未知控制指令');
+      }
+      this.save(s); return s;
+    });
+  }
+  tick(roomId: string,seconds:number): RoomState {
+    if(!Number.isFinite(seconds)||seconds<0||seconds>300) throw new Error('无效模拟步长');
+    return this.txn(()=>{
+      const s=this.snapshot(roomId);
+      if(s.phase!=='running'||seconds===0||s.players.length===0) return s;
+      const step=Math.min(seconds*s.speed,(s.lapTarget-s.lap)*s.lapDistance-s.lapProgress);
+      s.lapProgress+=step;
+      const active=s.players.filter(p=>p.status==='active');
+      // A new participant gets only distance travelled after joining.
+      for(const p of active) {
+        const oldLaps=Math.floor(p.totalDistance/s.lapDistance);
+        p.totalDistance+=step; p.totalLaps+=Math.floor(p.totalDistance/s.lapDistance)-oldLaps;
+      }
+      while(s.lapProgress>=s.lapDistance&&s.lap<s.lapTarget) {
+        s.lap++; s.lapProgress-=s.lapDistance;
+        if(active.length) {
+          const idx=active.findIndex(p=>p.userId===s.leaderId);
+          s.leaderId=active[(idx+1)%active.length].userId;
+        }
+      }
+      if(s.lap>=s.lapTarget) s.phase='finished';
+      this.save(s); return s;
+    });
+  }
+}
