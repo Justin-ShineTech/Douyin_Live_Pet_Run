@@ -6,7 +6,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { GameEngine } from '../../packages/game-engine/engine.ts';
 import { RendererAcks } from '../../packages/game-engine/renderer-ack.ts';
 import { mockEvent } from './mock.ts';
-import { safeNickname, type EventType } from '../../packages/protocol/events.ts';
+import { PETS, safeNickname, type EventType } from '../../packages/protocol/events.ts';
 import type { ServerMessage, EffectMessage } from '../../packages/protocol/realtime.ts';
 import {LocalVoiceProvider} from '../local-voice/provider.ts';
 import {effectClip,progressClip,isVoiceClip,priorityFor,type VoiceClip} from '../../packages/audio-engine/catalog.ts';
@@ -21,7 +21,8 @@ const dist=fileURLToPath(new URL('../../dist/',import.meta.url));
 if (!existsSync(join(dist,'index.html'))) throw new Error('先运行 npm run build 生成 dist');
 const acks=new RendererAcks();
 const wss=new WebSocketServer({noServer:true,maxPayload:4096});
-let autoNext=true, finishedAt:number|null=null, lastTick=performance.now();
+let autoNext=game.autoNext(room), finishedAt:number|null=null, lastTick=performance.now();
+let fullRoomRejections=0;
 const SETTLEMENT_MS=4000, FINISH_VOICE_LIMIT_MS=18000;
 const voice=new LocalVoiceProvider();
 let voiceOwner:WebSocket|null=null;
@@ -67,7 +68,7 @@ async function body(req:IncomingMessage):Promise<Record<string,unknown>> {
   if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)) throw new Error('Invalid JSON object');
   return parsed as Record<string,unknown>;
 }
-const mime:Record<string,string>={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.webp':'image/webp','.json':'application/json; charset=utf-8','.ico':'image/x-icon'};
+const mime:Record<string,string>={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.webp':'image/webp','.wav':'audio/wav','.json':'application/json; charset=utf-8','.ico':'image/x-icon'};
 const server=createServer(async(req,res)=>{
   res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
   const json=(v:unknown,status=200)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(v));};
@@ -75,6 +76,12 @@ const server=createServer(async(req,res)=>{
     if(!validHost(req)||!validOrigin(req))return json({error:'Local app only'},403);
     const path=new URL(req.url??'/', 'http://127.0.0.1').pathname;
     if(req.method==='GET'&&path==='/api/state') return json(game.snapshot(room));
+    if(req.method==='GET'&&path==='/api/qa'){
+      const s=game.snapshot(room);
+      const pets=Object.fromEntries(Object.keys(PETS).map(skin=>[skin,s.players.filter(player=>player.skinId===skin).length]));
+      return json({test:true,round:s.round,phase:s.phase,completedRegions:s.lap,members:s.players.length,pets,
+        effects:acks.counts(),fullRoomRejections,voiceOutputActive:voiceOwner!==null});
+    }
     if(req.method==='GET'&&path==='/api/voice/status')return json(voice.status());
     if(req.method==='GET'&&path.startsWith('/api/voice/')){
       const clip=path.slice('/api/voice/'.length);
@@ -88,12 +95,18 @@ const server=createServer(async(req,res)=>{
       const b=await body(req);
       const e=mockEvent(room,String(b.userId??'viewer_1'),String(b.nickname??'测试观众'),String(b.type??'JOIN') as EventType,typeof b.detail==='string'?b.detail:undefined);
       const r=game.apply(e);snapshot();
-      if(r.effects.length&&!r.duplicate)sendEffect({type:'effect',eventId:r.eventId,userId:e.user.id,nickname:r.state.players.find(p=>p.userId===e.user.id)?.nickname??safeNickname(e.user.nickname),effects:r.effects,revision:r.state.revision,round:r.state.round,test:true});
+      if(r.effects.length&&!r.duplicate){
+        const player=r.state.players.find(p=>p.userId===e.user.id);
+        sendEffect({type:'effect',eventId:r.eventId,userId:e.user.id,nickname:player?.nickname??safeNickname(e.user.nickname),
+          effects:r.effects,revision:r.state.revision,round:r.state.round,test:true,
+          ...(r.effects.includes('choose_pet')&&player?{skinId:player.skinId}:{}),
+        });
+      }
       return json(r);
     }
     if(req.method==='POST'&&path==='/api/control') {
       const b=await body(req), a=String(b.action);
-      if(a==='autoNext'){autoNext=b.enabled===true;snapshot();return json(game.snapshot(room));}
+      if(a==='autoNext'){const enabled=b.enabled===true;game.setAutoNext(room,enabled);autoNext=enabled;snapshot();return json(game.snapshot(room));}
       if(a==='tick'){const s=game.tick(room,Number(b.seconds??1));snapshot();return json(s);}
       if(!['start','pause','next','leader'].includes(a)) throw new Error('无效动作');
       const s=game.control(room,a as 'start'|'pause'|'next'|'leader',typeof b.userId==='string'?b.userId:undefined);
@@ -107,14 +120,20 @@ const server=createServer(async(req,res)=>{
     if(extname(f)==='.html')res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' ws://127.0.0.1:"+port+" ws://localhost:"+port+"; media-src 'self' blob:; frame-ancestors 'self'");
     res.writeHead(200,{'Content-Type':mime[extname(f)],'Content-Length':statSync(f).size});
     createReadStream(f).pipe(res);
-  } catch(error) {return json({error:error instanceof Error?error.message:'Request failed'},400);}
+  } catch(error) {
+    const message=error instanceof Error?error.message:'Request failed';
+    if(message==='模拟房间人数已满')fullRoomRejections++;
+    return json({error:message},400);
+  }
 });
 server.on('upgrade',(req,socket,head)=>{
   if(req.url!=='/ws'||!validHost(req)||!validOrigin(req)){socket.destroy();return;}
   wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws,req));
 });
 wss.on('connection',ws=>{
-  ws.send(JSON.stringify({type:'snapshot',state:game.snapshot(room),autoNext}));
+  const state=game.snapshot(room);
+  ws.send(JSON.stringify({type:'snapshot',state,autoNext} satisfies ServerMessage));
+  ws.send(JSON.stringify({type:'effect_history',entries:acks.recent(state.round)} satisfies ServerMessage));
   ownerStatus();
   ws.on('message',data=>{try{
     const m=JSON.parse(data.toString());
@@ -124,10 +143,12 @@ wss.on('connection',ws=>{
       if(m.test===true&&finishVoice?.owner===ws&&finishVoice.id===m.id&&finishVoice.round===m.round)finishVoice=null;
       return;
     }
-    const ack=acks.accept(m);
+    if(m?.type!=='renderer_ack')return;
+    const state=game.snapshot(room);
+    const ack=acks.accept(m,Date.now(),state.round);
     if(ack){
       broadcast(ack);
-      const effect=acks.getEffect(ack.eventId),state=game.snapshot(room);
+      const effect=acks.getEffect(ack.eventId);
       const clip=effect&&effect.round===state.round?effectClip(effect.effects):undefined;
       if(clip)voiceSend(clip,ack.eventId,state.round);
     }

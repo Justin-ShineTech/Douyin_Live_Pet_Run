@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import type {RoomState} from '../../packages/game-engine/engine.ts';
 import type {EffectMessage, ClientMessage} from '../../packages/protocol/realtime.ts';
+import {PETS,type PetSkin} from '../../packages/protocol/events.ts';
 import {ROUTE,START_X,STAGE_LENGTH,TOTAL_LENGTH,MAX_VISIBLE,courseDistance,stageAt,laneY,motionAt,cameraTarget,followCamera,formationSlot,layoutPlayers,sceneryBlend,clamp} from './adventure.ts';
 import {createTrailGrain,drawMiddle,drawTrail} from './world-art.ts';
 
@@ -9,7 +10,10 @@ const HUD_X=474,PANORAMA_WIDTH=3120,PANORAMA_HEIGHT=1620;
 const FONT='system-ui, Microsoft YaHei, sans-serif';
 const shortName=(s:string)=>Array.from(s).length>8?Array.from(s).slice(0,8).join('')+'…':s;
 const nicknameSegments=new Intl.Segmenter('zh',{granularity:'grapheme'});
-type Avatar={sprite:Phaser.GameObjects.Sprite;shadow:Phaser.GameObjects.Ellipse;label:Phaser.GameObjects.Text;plate:Phaser.GameObjects.Rectangle;worldX:number;lane:number;slot:number;scale:number;phase:number;stride:number;nickname:string;labelWidth:number};
+const POSE={run:0,idle:4,jump:8,land:12,cheer:16};
+const textureKey=(skin:PetSkin,scarf:boolean)=>skin+'_'+(scarf?'scarf':'plain');
+export type RunCue='jump'|'land'|'cheer';
+type Avatar={sprite:Phaser.GameObjects.Sprite;shadow:Phaser.GameObjects.Ellipse;label:Phaser.GameObjects.Text;plate:Phaser.GameObjects.Rectangle;worldX:number;lane:number;slot:number;scale:number;stride:number;nickname:string;labelWidth:number;airborne:boolean;landing:number;celebrateAt:number};
 type Ring={shape:Phaser.GameObjects.Ellipse;actor:Avatar};
 export class RunScene extends Phaser.Scene {
   private state:RoomState|null=null; private actors=new Map<string,Avatar>();
@@ -24,11 +28,15 @@ export class RunScene extends Phaser.Scene {
   private toastUntil=0;private lastRound=0;private lastLap=0;private sendAck:(m:ClientMessage)=>void;
   private pending:EffectMessage[]=[];private rings:Ring[]=[];
   private pathDistance=0;private targetDistance=0;private cameraX=0;private lastStage=-1;private drawnCameraX=NaN;
-  constructor(sendAck:(m:ClientMessage)=>void){super('run');this.sendAck=sendAck;}
+  constructor(sendAck:(m:ClientMessage)=>void,private readonly playCue:(cue:RunCue)=>void){super('run');this.sendAck=sendAck;}
   preload(){
     for(const art of new Set(ROUTE.map(s=>s.art)))this.load.image(art,'/maps/'+art+'.webp');
-    this.load.spritesheet('fox_plain','/characters/fox_plain_run.png',{frameWidth:256,frameHeight:256});
-    this.load.spritesheet('fox_scarf','/characters/fox_scarf_run.png',{frameWidth:256,frameHeight:256});
+    for(const skin of Object.keys(PETS) as PetSkin[]){
+      for(const scarf of [false,true]){
+        const key=textureKey(skin,scarf);
+        this.load.spritesheet(key,'/characters/'+key+'_poses.png',{frameWidth:256,frameHeight:256});
+      }
+    }
   }
   create(){
     this.backgrounds=[0,1].map(i=>this.add.image(W/2,PANORAMA_HEIGHT/2,ROUTE[0].art).setOrigin(.5).setDisplaySize(PANORAMA_WIDTH,PANORAMA_HEIGHT).setDepth(-100+i));
@@ -55,7 +63,8 @@ export class RunScene extends Phaser.Scene {
     this.ready=true;if(this.state)this.sync(this.state);else this.drawWorld();
   }
   setState(s:RoomState){this.state=s;if(this.ready)this.sync(s);}
-  effect(m:EffectMessage){if(this.pending.length<24)this.pending.push(m);}
+  effect(m:EffectMessage){if(this.pending.length<24&&!this.pending.some(event=>event.eventId===m.eventId))this.pending.push(m);}
+  clearEffects(){this.pending=[];}
   private sync(s:RoomState){
     const restart=this.lastRound!==s.round;
     this.targetDistance=courseDistance(s);
@@ -64,7 +73,10 @@ export class RunScene extends Phaser.Scene {
       this.cameraX=cameraTarget(START_X+this.pathDistance);
       this.focus=null;this.focusUntil=0;
       const count=this.actors.size;
-      for(const a of this.actors.values())a.worldX=START_X+this.pathDistance+formationSlot(a.slot,this.pathDistance,count).offset;
+      for(const a of this.actors.values()){
+        a.worldX=START_X+this.pathDistance+formationSlot(a.slot,this.pathDistance,count).offset;
+        a.airborne=false;a.landing=0;a.celebrateAt=-Infinity;
+      }
       this.pending=this.pending.filter(m=>m.round===s.round);
       this.lastStage=-1;
       if(this.lastRound)this.notice('新一轮冒险出发！');
@@ -89,18 +101,19 @@ export class RunScene extends Phaser.Scene {
     this.hint.setText(activeCount>MAX_VISIBLE?'当前展示 '+visible.length+' 位 · 弹幕「加入」':'弹幕「加入」· 一起探险');
     visible.forEach((p,i)=>{
       const slot=formationSlot(i,this.pathDistance,visible.length),wx=START_X+this.pathDistance+slot.offset;
-      const tex=p.outfitId==='scarf_mint'?'fox_scarf':'fox_plain';
+      const requested=textureKey(p.skinId,p.outfitId==='scarf_mint');
+      const tex=this.textures.exists(requested)?requested:textureKey('fox',false);
       let a=this.actors.get(p.userId);
       if(!a){
         const spawn=wx,y=laneY(spawn,slot.lane);
         const shadow=this.add.ellipse(spawn-this.cameraX,y,60,17,0x70533b,.26);
-        const sprite=this.add.sprite(spawn-this.cameraX,y,tex,0).setOrigin(.5,.875);
+        const sprite=this.add.sprite(spawn-this.cameraX,y,tex,POSE.idle).setOrigin(.5,.875);
         const plate=this.add.rectangle(spawn-this.cameraX,y+22,154,38,0x253c34,.94);
         const label=this.add.text(spawn-this.cameraX,y+22,'',{fontFamily:FONT,fontSize:'30px',color:'#fff6e3',align:'center'}).setOrigin(.5);
-        a={sprite,shadow,plate,label,worldX:spawn,lane:slot.lane,slot:i,scale:slot.scale,phase:i*3,stride:i*11,nickname:'',labelWidth:0};this.actors.set(p.userId,a);
+        a={sprite,shadow,plate,label,worldX:spawn,lane:slot.lane,slot:i,scale:slot.scale,stride:i*11,nickname:'',labelWidth:0,airborne:false,landing:0,celebrateAt:-Infinity};this.actors.set(p.userId,a);
       }
       a.slot=i;a.scale=slot.scale;
-      if(a.sprite.texture.key!==tex)a.sprite.setTexture(tex);
+      if(a.sprite.texture.key!==tex)a.sprite.setTexture(tex,a.sprite.frame.name);
       const labelWidth=visible.length===1?245:140;
       if(a.nickname!==p.nickname||a.labelWidth!==labelWidth){
         a.nickname=p.nickname;
@@ -140,16 +153,22 @@ export class RunScene extends Phaser.Scene {
     this.focus=m.userId;this.focusUntil=this.lastMs+1800;this.place(this.state);
     const a=this.actors.get(m.userId);if(!a)return true;
     if(a.sprite.x<35||a.sprite.x>W-35)return false;
-    if(m.effects.includes('equip_scarf')&&(player.outfitId!=='scarf_mint'||a.sprite.texture.key!=='fox_scarf'))return true;
-    const verb=m.effects.includes('equip_scarf')?'换上了新围巾！':m.effects.includes('join_leaf')?'加入了探险队！':m.effects.includes('cheer_bloom')?'为大家加油！':'向大家打招呼！';
+    const scarf=m.effects.includes('equip_scarf'),skin=m.skinId;
+    const actualTexture=a.sprite.texture.key;
+    if(scarf&&(player.outfitId!=='scarf_mint'||actualTexture!==textureKey(player.skinId,true)))return true;
+    if(skin&&(skin!==player.skinId||actualTexture!==textureKey(skin,player.outfitId==='scarf_mint')))return true;
+    const cheer=m.effects.includes('cheer_bloom');
+    const verb=scarf?'换上了新围巾！':skin?'选择了'+PETS[skin]+'！':m.effects.includes('join_leaf')?'加入了探险队！':cheer?'为大家加油！':'向大家打招呼！';
+    if(cheer||m.effects.includes('greet_wave'))a.celebrateAt=this.lastMs;
     const message=shortName(m.nickname)+' '+verb;
     this.notice(message);
     const ring=this.add.ellipse(a.sprite.x,a.sprite.y-12,100,44,0xffdf83,.25).setStrokeStyle(5,0xfff6b0,.9).setDepth(2500);
     const item={shape:ring,actor:a};this.rings.push(item);
     this.tweens.add({targets:ring,scaleX:2,scaleY:2,alpha:0,duration:850,onComplete:()=>{this.rings=this.rings.filter(r=>r!==item);ring.destroy();}});
     this.game.events.once(Phaser.Core.Events.POST_RENDER,()=>{
-      if(document.visibilityState==='visible'&&this.actors.get(m.userId)===a&&a.sprite.visible&&a.sprite.x>=35&&a.sprite.x<=W-35&&this.toast.visible&&this.toast.text===message&&this.state?.round===m.round){
+      if(document.visibilityState==='visible'&&this.actors.get(m.userId)===a&&a.sprite.visible&&a.sprite.x>=35&&a.sprite.x<=W-35&&a.sprite.texture.key===actualTexture&&this.toast.visible&&this.toast.text===message&&this.state?.round===m.round){
         this.sendAck({type:'renderer_ack',eventId:m.eventId,revision:this.state.revision,test:true});
+        if(cheer)this.playCue('cheer');
       }
     });
     return true;
@@ -198,9 +217,21 @@ export class RunScene extends Phaser.Scene {
       // Gait is driven by actual world displacement, not wall-clock in-place stepping.
       if(moving)a.stride+=Math.max(0,a.worldX-previousX);
       const airborne=motion.airborne&&jump>16;
-      const frame=airborne?(motion.progress<.48?2:5):moving?Math.floor(a.stride/28)%8:0;
-      const breathe=moving?1:1+Math.sin(time/510+a.phase)*.012;
-      a.sprite.setPosition(x,y).setFrame(frame).setScale(a.scale,breathe*a.scale).setAngle(airborne?Math.sin(Math.PI*motion.progress*2)*-7:0).setDepth(ground);
+      if(airborne!==a.airborne){
+        if(moving&&a.slot===0&&document.visibilityState==='visible')this.playCue(airborne?'jump':'land');
+        a.landing=airborne?0:320;
+        a.airborne=airborne;
+      }
+      if(moving)a.landing=Math.max(0,a.landing-dt);
+      const cheerFrame=Math.floor((time-a.celebrateAt)/110);
+      const idleCycle=(Math.floor(time/230)+a.slot*3)%12;
+      const idleFrame=idleCycle===8?2:idleCycle===9?3:idleCycle%6>=3?1:0;
+      const frame=airborne?POSE.jump+Math.min(3,Math.floor(motion.progress*4))
+        :a.landing>0?POSE.land+Math.min(3,Math.floor((320-a.landing)/80))
+        :cheerFrame<4?POSE.cheer+cheerFrame
+        :moving?POSE.run+Math.floor(a.stride/54)%4
+        :POSE.idle+idleFrame;
+      a.sprite.setPosition(x,y).setFrame(frame).setScale(a.scale).setDepth(ground);
       a.shadow.setPosition(x,ground+1).setScale(a.scale*(1-jump/230)).setAlpha(.65-jump/250).setDepth(ground-1);
       const labelY=ground+24;
       a.plate.setPosition(x,labelY).setDepth(2200);a.label.setPosition(x,labelY).setDepth(2201);

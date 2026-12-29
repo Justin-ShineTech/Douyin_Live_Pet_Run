@@ -1,4 +1,7 @@
 export type EventType = 'JOIN' | 'COMMENT' | 'LIKE' | 'FOLLOW' | 'GIFT';
+export const PETS={fox:'狐狸',rabbit:'兔子',cloud:'云朵'} as const;
+export type PetSkin=keyof typeof PETS;
+export const petCommand=(text:string|undefined)=> (Object.keys(PETS) as PetSkin[]).find(skin=>PETS[skin]===text);
 export interface MockEvent {
   eventId: string;
   roomId: string;

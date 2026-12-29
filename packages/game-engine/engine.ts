@@ -1,9 +1,9 @@
 import { DatabaseSync } from 'node:sqlite';
-import { GIFT_RULES, parseMockEvent, isRoomId } from '../protocol/events.ts';
-import type { MockEvent } from '../protocol/events.ts';
+import { GIFT_RULES, parseMockEvent, isRoomId, petCommand } from '../protocol/events.ts';
+import type { MockEvent, PetSkin } from '../protocol/events.ts';
 
 export interface Player {
-  userId: string; nickname: string; skinId: 'fox'; outfitId: string|null;
+  userId: string; nickname: string; skinId: PetSkin; outfitId: string|null;
   joinedAt: number; status: 'active'|'idle'; totalLaps: number; totalDistance: number;
 }
 export interface RoomState {
@@ -32,9 +32,18 @@ export class GameEngine {
     CREATE TABLE IF NOT EXISTS rooms (room_id TEXT PRIMARY KEY, state TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS ledger (room_id TEXT NOT NULL, event_id TEXT NOT NULL,
       effects TEXT NOT NULL, PRIMARY KEY(room_id,event_id));
+    CREATE TABLE IF NOT EXISTS room_settings (room_id TEXT PRIMARY KEY, auto_next INTEGER NOT NULL);
     `);
   }
   close() { this.db.close(); }
+  autoNext(roomId:string):boolean {
+    if(!isRoomId(roomId))throw new Error('无效房间');
+    return this.db.prepare('SELECT auto_next FROM room_settings WHERE room_id=?').get(roomId)?.auto_next!==0;
+  }
+  setAutoNext(roomId:string,enabled:boolean) {
+    if(!isRoomId(roomId))throw new Error('无效房间');
+    this.db.prepare('INSERT INTO room_settings(room_id,auto_next) VALUES(?,?) ON CONFLICT(room_id) DO UPDATE SET auto_next=excluded.auto_next').run(roomId,Number(enabled));
+  }
   private txn<T>(fn:()=>T):T {
     this.db.exec('BEGIN IMMEDIATE');
     try { const result=fn(); this.db.exec('COMMIT'); return result; }
@@ -82,9 +91,11 @@ export class GameEngine {
       if (previous) return response(true,[]);
       let effects: string[]=[];
       const joined=s.players.some(p=>p.userId===e.user.id);
-      if(e.type==='JOIN'||(e.type==='COMMENT'&&e.comment?.text==='加入')||e.type==='GIFT') {
+      const skin=e.type==='COMMENT'?petCommand(e.comment?.text):undefined;
+      if(e.type==='JOIN'||(e.type==='COMMENT'&&e.comment?.text==='加入')||e.type==='GIFT'||skin) {
         const p=this.join(s,e);
         if(!joined) effects.push('join_leaf');
+        if(skin&&p.skinId!==skin){p.skinId=skin;effects.push('choose_pet');}
         if(e.type==='GIFT'&&e.gift) {
           const rule=GIFT_RULES[e.gift.id];
           if(rule.outfitId) p.outfitId=rule.outfitId;

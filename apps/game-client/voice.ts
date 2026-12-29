@@ -1,8 +1,10 @@
 import {VoiceQueue} from '../../packages/audio-engine/queue.ts';
 import {priorityFor,type VoiceIntent} from '../../packages/audio-engine/catalog.ts';
+import {LocalSounds} from './sounds.ts';
 
 export type VoiceView={state:'off'|'ready'|'loading'|'playing'|'unavailable';queued:number;provider:string};
 export class VoicePlayer {
+  readonly sounds=new LocalSounds();
   private q=new VoiceQueue();
   private context:AudioContext|null=null;
   private gain:GainNode|null=null;
@@ -24,12 +26,14 @@ export class VoicePlayer {
     if(!this.context){
       this.context=new AudioContext();this.gain=this.context.createGain();
       this.gain.gain.value=this.volume;this.gain.connect(this.context.destination);
+      this.sounds.attach(this.context);
     }
     await this.context.resume();
   }
   setOwned(owned:boolean){
     if(this.owned===owned)return;
     this.owned=owned;
+    this.sounds.setOwned(owned);
     if(!owned){this.cancel();this.report('off');}
     else this.report('ready');
   }
@@ -56,6 +60,7 @@ export class VoicePlayer {
     this.generation++;this.active=false;this.q.clear();window.clearTimeout(this.timer);this.timer=undefined;
     this.request?.abort();this.request=null;
     if(this.source){this.source.onended=null;try{this.source.stop();}catch{}this.source.disconnect();this.source=null;}
+    this.sounds.duck(false);
     this.settleFinish();
   }
   private drain(){
@@ -70,6 +75,7 @@ export class VoicePlayer {
     const finish=(failed=false)=>{
       if(!valid())return;
       this.active=false;this.source=null;this.request=null;
+      this.sounds.duck(false);
       if(i.clip==='finish')this.settleFinish();
       this.report(failed?'unavailable':'ready');
       this.timer=window.setTimeout(()=>{this.timer=undefined;this.drain();},2000);
@@ -85,10 +91,11 @@ export class VoicePlayer {
         this.source=source;
         source.onended=()=>{source.disconnect();finish();};
         this.report('playing',r.headers.get('X-Voice-Provider')||'local');
+        this.sounds.duck(true);
         source.start();
       }catch{if(valid())finish(true);}
       finally{window.clearTimeout(timeout);}
     })();
   }
-  destroy(){this.owned=false;this.cancel();void this.context?.close().catch(()=>{});}
+  destroy(){this.owned=false;this.sounds.setOwned(false);this.cancel();void this.context?.close().catch(()=>{});}
 }
