@@ -13,9 +13,10 @@ export class VoicePlayer {
   private generation=0;
   private owned=false;
   private round=0;
+  private finishIntent:VoiceIntent|null=null;
   private volume=.8;
   private status:VoiceView={state:'off',queued:0,provider:''};
-  constructor(private emit:(s:VoiceView)=>void){}
+  constructor(private emit:(s:VoiceView)=>void,private finishSettled:(intent:VoiceIntent)=>void){}
   private report(s:VoiceView['state'],provider=this.status.provider){
     this.status={state:s,queued:this.q.size(),provider};this.emit(this.status);
   }
@@ -40,19 +41,26 @@ export class VoicePlayer {
   setVolume(v:number){this.volume=Math.max(0,Math.min(1,v));if(this.gain)this.gain.gain.value=this.volume;}
   enqueue(i:VoiceIntent){
     if(!this.owned||!this.context||!this.q.enqueue(i))return;
+    if(i.clip==='finish')this.finishIntent=i;
     this.report(this.status.state);
     this.drain();
   }
   preview(){this.enqueue({id:'preview:'+Date.now(),clip:'preview',round:this.round,createdAt:Date.now(),priority:priorityFor('preview'),test:true});}
   clear(){this.cancel();this.report(this.owned?'ready':'off');}
+  private settleFinish(){
+    const intent=this.finishIntent;
+    this.finishIntent=null;
+    if(intent)this.finishSettled(intent);
+  }
   private cancel(){
     this.generation++;this.active=false;this.q.clear();window.clearTimeout(this.timer);this.timer=undefined;
     this.request?.abort();this.request=null;
     if(this.source){this.source.onended=null;try{this.source.stop();}catch{}this.source.disconnect();this.source=null;}
+    this.settleFinish();
   }
   private drain(){
     if(!this.owned||this.active||this.timer!==undefined||!this.context||!this.gain)return;
-    const i=this.q.take();if(!i)return;
+    const i=this.q.take();if(!i){this.settleFinish();return;}
     this.active=true;
     const generation=this.generation,context=this.context,gain=this.gain,abort=new AbortController();
     this.request=abort;
@@ -62,6 +70,7 @@ export class VoicePlayer {
     const finish=(failed=false)=>{
       if(!valid())return;
       this.active=false;this.source=null;this.request=null;
+      if(i.clip==='finish')this.settleFinish();
       this.report(failed?'unavailable':'ready');
       this.timer=window.setTimeout(()=>{this.timer=undefined;this.drain();},2000);
     };

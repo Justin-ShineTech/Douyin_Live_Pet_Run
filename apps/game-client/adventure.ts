@@ -1,11 +1,13 @@
-import type {RoomState} from '../../packages/game-engine/engine.ts';
+import type {Player, RoomState} from '../../packages/game-engine/engine.ts';
 
 // World units are logical pixels. Server distance is authoritative; the renderer
 // never alters earned distance, rankings, gifts, or game control.
 export const VIEW_WIDTH=1080;
 export const STAGE_LENGTH=3600;
 export const START_X=820;
-export const LANE_Y=[1180,1300,1420,1540] as const;
+export const LANE_Y=[925,1105,1285,1465] as const;
+export const MAX_VISIBLE=16;
+const CAMERA_LEAD=690;
 export const ROUTE=[
   {name:'晨光林径',art:'adventure_grove',color:0xc5e0ac,amplitude:36,feature:'林间圆木与小石'},
   {name:'蘑菇溪谷',art:'adventure_creek',color:0xa6ddd3,amplitude:52,feature:'木桥·溪流踏石'},
@@ -47,25 +49,47 @@ export function motionAt(worldX:number){
     const d=worldX-o.x;
     if(Math.abs(d)<o.half){
       const t=(d+o.half)/(2*o.half);
-      return {kind:o.kind,height:o.height*Math.sin(Math.PI*t),progress:t,airborne:o.kind!=='bridge'};
+      return {kind:o.kind,height:featureHeight(o,worldX),progress:t,airborne:o.kind!=='bridge'};
     }
   }
   return {kind:null,height:0,progress:0,airborne:false};
 }
-export function jumpHeight(worldX:number){return motionAt(worldX).height;}
-export function followCamera(worldX:number,previous:number,delta:number){
-  const target=clamp(worldX-785+Math.sin((worldX-START_X)/420)*62,0,TOTAL_LENGTH+140);
-  return previous+(target-previous)*(1-Math.exp(-Math.max(0,delta)/220));
+export function featureHeight(feature:typeof OBSTACLES[number],worldX:number){
+  const t=(worldX-feature.x+feature.half)/(2*feature.half);
+  return t>0&&t<1?feature.height*Math.sin(Math.PI*t):0;
 }
-export function formationSlot(index:number,distance:number){
-  const lane=Math.floor(index/4),column=index%4;
-  const offset=-(column*182+lane*18)+Math.sin(distance/235+index*1.7)*10;
-  return {lane,offset,scale:.72+lane*.065};
+export function jumpHeight(worldX:number){return motionAt(worldX).height;}
+export function cameraTarget(worldX:number){
+  return clamp(worldX-CAMERA_LEAD+Math.sin((worldX-START_X)/420)*24,0,TOTAL_LENGTH);
+}
+export function followCamera(worldX:number,previous:number,delta:number){
+  const target=cameraTarget(worldX);
+  return previous+(target-previous)*(1-Math.exp(-Math.max(0,delta)/180));
+}
+export function layoutPlayers(players:Player[],leaderId:string|null,focusId:string|null){
+  const active=players.filter(p=>p.status==='active');
+  const visible=active.slice(0,MAX_VISIBLE);
+  const leader=active.find(p=>p.userId===leaderId);
+  if(leader){
+    const slot=visible.indexOf(leader);
+    if(slot>0)visible[slot]=visible[0];
+    visible[0]=leader;
+  }
+  const focus=active.find(p=>p.userId===focusId);
+  if(focus&&!visible.includes(focus))visible[1]=focus;
+  return visible;
+}
+export function formationSlot(index:number,distance:number,count=MAX_VISIBLE){
+  const columns=Math.min(count,4),row=Math.floor(index/columns),column=index%columns;
+  const lane=(count<=4?2:count<=12?1:0)+row;
+  const offset=-(column*166+lane%2*28+(4-columns)*45)+Math.sin(distance/235+index*1.7)*7;
+  const scale=count===1?1.48:count<=4?1.13:.88+lane*.055;
+  return {lane,offset,scale};
 }
 // Panning panorama is a distant layer; foreground objects and avatars are
 // independently projected from authoritative world positions.
 export function sceneryBlend(cameraX:number){
-  const d=clamp(cameraX+785-START_X,0,TOTAL_LENGTH);
+  const d=clamp(cameraX+CAMERA_LEAD-START_X,0,TOTAL_LENGTH);
   const {index,local}=stageAt(d);
   const fade=460;
   if(index<ROUTE.length-1&&local>STAGE_LENGTH-fade){

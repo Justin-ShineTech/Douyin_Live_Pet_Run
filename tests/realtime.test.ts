@@ -69,6 +69,18 @@ test('local HTTP + WS: join, gift, auto progress, pause, reconnect and mock ACK'
     const snapshot=await reconnect;assert.equal(snapshot.state.phase,'paused');assert.equal(snapshot.state.players[0].outfitId,'scarf_mint');
     const next=await post('/api/control',{action:'next'});
     await waitFor(()=>second.some(x=>x.type==='voice_reset'&&x.round===next.round));
+    const finish=await post('/api/control',{action:'tick',seconds:300});
+    assert.equal(finish.phase,'finished');
+    await waitFor(()=>second.some(x=>x.type==='voice'&&x.intent.clip==='finish'&&x.intent.round===finish.round));
+    const intent=second.find(x=>x.type==='voice'&&x.intent.clip==='finish').intent;
+    const settled={type:'voice_finish_settled',id:intent.id,round:intent.round,test:true};
+    ws.send(JSON.stringify(settled));
+    listener.send(JSON.stringify({...settled,round:intent.round-1}));
+    await new Promise(r=>setTimeout(r,4250));
+    const holding=await (await fetch(endpoint+'/api/state')).json();
+    assert.equal(holding.round,finish.round);
+    listener.send(JSON.stringify(settled));
+    await waitFor(()=>seen.some(x=>x.type==='snapshot'&&x.state.round===finish.round+1));
     assert.equal((await fetch(endpoint+'/api/voice/not_a_clip')).status,404);
     assert.equal((await fetch(endpoint+'/api/voice/status')).status,200);
   }finally{for(const ws of wsList)ws.terminate();if(process.exitCode===null&&process.signalCode===null){const exited=once(process,'exit');process.kill('SIGTERM');await exited;}}

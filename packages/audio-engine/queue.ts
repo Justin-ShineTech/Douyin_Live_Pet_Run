@@ -21,6 +21,9 @@ export class VoiceQueue {
     this.seen.set(i.id,now);
     while(this.seen.size>512)this.seen.delete(this.seen.keys().next().value!);
     if(this.recent.has(i.clip)||this.queue.some(x=>x.clip===i.clip))return false;
+    if(i.clip==='finish'){
+      this.queue=this.queue.filter(queued=>!['start','grove','creek','ridge','cavern'].includes(queued.clip));
+    }
     this.queue.push(i);
     this.queue.sort((a,b)=>b.priority-a.priority||a.createdAt-b.createdAt);
     if(this.queue.length>this.max)this.queue.pop();

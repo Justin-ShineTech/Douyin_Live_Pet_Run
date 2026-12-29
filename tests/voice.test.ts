@@ -34,6 +34,14 @@ test('audio queue prioritizes, coalesces, rejects duplicate/expired/new round, a
  assert.equal(q.take(17000)?.clip,'join');
  q.clear();assert.equal(q.size(),0);
 });
+test('the finish announcement supersedes queued route narration and preserves gift thanks',()=>{
+ const q=new VoiceQueue();q.reset(1);
+ for(const [index,clip] of (['start','creek','scarf','join','finish'] as const).entries()){
+   assert(q.enqueue(intent(String(index),clip,1000+index),1000+index));
+ }
+ assert.deepEqual([q.take(1100)?.clip,q.take(1100)?.clip,q.take(1100)?.clip],['finish','scarf','join']);
+ assert.equal(q.take(1100),undefined);
+});
 test('local WAV provider: fixed text, one in-flight, cache, fallback, invalid response isolation',async()=>{
  let received='',calls=0;
  const sidecar=createServer(async(req,res)=>{

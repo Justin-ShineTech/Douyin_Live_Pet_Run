@@ -22,4 +22,4 @@ export function effectClip(effects:readonly string[]):VoiceClip|undefined {
 export function progressClip(lap:number):VoiceClip|undefined {
   return (['grove','creek','ridge','cavern','finish'] as const)[lap-1];
 }
-export const priorityFor=(clip:VoiceClip)=>clip==='scarf'||clip==='cheer'||clip==='finish'?3:clip==='join'||clip==='start'?2:1;
+export const priorityFor=(clip:VoiceClip)=>clip==='finish'?4:clip==='scarf'||clip==='cheer'?3:clip==='join'||clip==='start'?2:1;

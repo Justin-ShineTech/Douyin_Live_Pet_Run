@@ -18,7 +18,14 @@ function App(){
   const [voiceOwner,setVoiceOwner]=useState(false),[voiceOccupied,setVoiceOccupied]=useState(false);
   const [voiceView,setVoiceView]=useState<VoiceView>({state:'off',queued:0,provider:''}),[voiceVolume,setVoiceVolume]=useState(80);
   const voice=useRef<VoicePlayer|null>(null);
-  useEffect(()=>{const v=new VoicePlayer(setVoiceView);voice.current=v;return()=>{v.destroy();voice.current=null;};},[]);
+  useEffect(()=>{
+    const v=new VoicePlayer(setVoiceView,({id,round})=>{
+      if(socket.current?.readyState===WebSocket.OPEN){
+        socket.current.send(JSON.stringify({type:'voice_finish_settled',id,round,test:true} satisfies ClientMessage));
+      }
+    });
+    voice.current=v;return()=>{v.destroy();voice.current=null;};
+  },[]);
   async function toggleVoice(){
     if(voiceOwner){voice.current?.setOwned(false);setVoiceOwner(false);socket.current?.send(JSON.stringify({type:'voice_release'}));return;}
     if(voiceOccupied||socket.current?.readyState!==WebSocket.OPEN)return;
@@ -68,7 +75,7 @@ function App(){
   const renderPreview=<div className="preview-shell"><div className="game-mount" ref={mount} aria-label="森林跑团直播画面"/></div>;
   if(canvasOnly)return <main className="output-view">{renderPreview}<button className="output-audio" aria-label={voiceOwner?'关闭直播画面语音':'启用直播画面语音'} title={voiceLabel} disabled={!connected||(!voiceOwner&&voiceOccupied)} onClick={toggleVoice}>{voiceOwner?'语音 · 开':'语音 · 关'}</button>{!connected&&<div className="disconnect">正在连接本地游戏…</div>}</main>;
   return <div className="workspace">
-    <header className="topbar"><div className="brand"><div className="brandmark">森</div><div><h1>晨光森林跑团</h1><p>本地直播原型 · v0.4</p></div></div><div className="top-actions"><span className={'connection '+(connected?'online':'')}><i/>{connected?'已连接':'连接中'}</span><a className="ghost-link" href="/game" target="_blank" rel="noreferrer">打开直播画面 ↗</a></div></header>
+    <header className="topbar"><div className="brand"><div className="brandmark">森</div><div><h1>晨光森林跑团</h1><p>本地直播原型 · v0.5</p></div></div><div className="top-actions"><span className={'connection '+(connected?'online':'')}><i/>{connected?'已连接':'连接中'}</span><a className="ghost-link" href="/game" target="_blank" rel="noreferrer">打开直播画面 ↗</a></div></header>
     <main className="studio">
       <section className="preview-column"><div className="preview-heading"><span>直播预览</span><small>9:16 · 1080 × 1920</small></div>{renderPreview}<p className="preview-foot">本地模拟环境，未连接抖音。原创冒险路线 · 五个区域 · 角色动画为预览素材。</p></section>
       <aside className="controls">

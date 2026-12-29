@@ -22,12 +22,16 @@ if (!existsSync(join(dist,'index.html'))) throw new Error('先运行 npm run bui
 const acks=new RendererAcks();
 const wss=new WebSocketServer({noServer:true,maxPayload:4096});
 let autoNext=true, finishedAt:number|null=null, lastTick=performance.now();
+const SETTLEMENT_MS=4000, FINISH_VOICE_LIMIT_MS=18000;
 const voice=new LocalVoiceProvider();
 let voiceOwner:WebSocket|null=null;
+let finishVoice:{owner:WebSocket;id:string;round:number}|null=null;
 let lastState=game.snapshot(room);
 function voiceSend(clip:VoiceClip,id:string,round:number){
-  if(voiceOwner?.readyState===WebSocket.OPEN&&voiceOwner.bufferedAmount<256000)
-    voiceOwner.send(JSON.stringify({type:'voice',intent:{id,clip,round,createdAt:Date.now(),priority:priorityFor(clip),test:true}} satisfies ServerMessage));
+  const owner=voiceOwner;
+  if(owner?.readyState!==WebSocket.OPEN||owner.bufferedAmount>=256000)return null;
+  owner.send(JSON.stringify({type:'voice',intent:{id,clip,round,createdAt:Date.now(),priority:priorityFor(clip),test:true}} satisfies ServerMessage));
+  return owner;
 }
 function ownerStatus(){
   for(const c of wss.clients)if(c.readyState===WebSocket.OPEN)c.send(JSON.stringify({type:'voice_owner',owned:c===voiceOwner,occupied:voiceOwner!==null} satisfies ServerMessage));
@@ -42,13 +46,17 @@ function snapshot(){
   const state=game.snapshot(room),previous=lastState;lastState=state;
   broadcast({type:'snapshot',state,autoNext});
   if(state.round!==previous.round){
-    voiceReset(state.round);finishedAt=null;
+    voiceReset(state.round);finishedAt=null;finishVoice=null;
     if(state.phase==='running'&&state.players.length)voiceSend('start','start:'+state.round,state.round);
   }else if(state.lap>previous.lap){
-    const clip=progressClip(state.lap);if(clip)voiceSend(clip,'lap:'+state.round+':'+state.lap,state.round);
+    const clip=progressClip(state.lap),id='lap:'+state.round+':'+state.lap;
+    const owner=clip?voiceSend(clip,id,state.round):null;
+    if(clip==='finish'&&owner)finishVoice={owner,id,round:state.round};
   }else if(state.phase==='running'&&previous.phase==='lobby'&&state.players.length){
     voiceSend('start','start:'+state.round,state.round);
   }
+  if(state.phase==='finished')finishedAt??=performance.now();
+  else {finishedAt=null;finishVoice=null;}
 }
 function sendEffect(e:EffectMessage){acks.add(e);broadcast(e);}
 async function body(req:IncomingMessage):Promise<Record<string,unknown>> {
@@ -89,7 +97,7 @@ const server=createServer(async(req,res)=>{
       if(a==='tick'){const s=game.tick(room,Number(b.seconds??1));snapshot();return json(s);}
       if(!['start','pause','next','leader'].includes(a)) throw new Error('无效动作');
       const s=game.control(room,a as 'start'|'pause'|'next'|'leader',typeof b.userId==='string'?b.userId:undefined);
-      lastTick=performance.now();finishedAt=null;snapshot();return json(s);
+      lastTick=performance.now();snapshot();return json(s);
     }
     if(req.method!=='GET')return json({error:'Not found'},404);
     const relative=path==='/'||path==='/game'?'index.html':decodeURIComponent(path.slice(1));
@@ -111,7 +119,11 @@ wss.on('connection',ws=>{
   ws.on('message',data=>{try{
     const m=JSON.parse(data.toString());
     if(m?.type==='voice_claim'){if(!voiceOwner)voiceOwner=ws;ownerStatus();return;}
-    if(m?.type==='voice_release'){if(voiceOwner===ws){voiceOwner=null;ownerStatus();}return;}
+    if(m?.type==='voice_release'){releaseVoice(ws);return;}
+    if(m?.type==='voice_finish_settled'){
+      if(m.test===true&&finishVoice?.owner===ws&&finishVoice.id===m.id&&finishVoice.round===m.round)finishVoice=null;
+      return;
+    }
     const ack=acks.accept(m);
     if(ack){
       broadcast(ack);
@@ -120,9 +132,13 @@ wss.on('connection',ws=>{
       if(clip)voiceSend(clip,ack.eventId,state.round);
     }
   }catch{/* ignore malformed local mock ACK */}});
-  ws.on('close',()=>{if(voiceOwner===ws){voiceOwner=null;ownerStatus();}});
+  ws.on('close',()=>releaseVoice(ws));
   ws.on('error',()=>{/* browser can reconnect for snapshot */});
 });
+function releaseVoice(ws:WebSocket){
+  if(finishVoice?.owner===ws)finishVoice=null;
+  if(voiceOwner===ws){voiceOwner=null;ownerStatus();}
+}
 const timer=setInterval(()=>{
   const now=performance.now(), delta=Math.min(0.5,(now-lastTick)/1000);lastTick=now;
   try{
@@ -131,8 +147,11 @@ const timer=setInterval(()=>{
     if(s.phase==='running'&&s.players.length){s=game.tick(room,delta);snapshot();}
     if(s.phase==='finished'){
       finishedAt??=now;
-      if(autoNext&&now-finishedAt>=4000){game.control(room,'next');finishedAt=null;snapshot();}
-    }else finishedAt=null;
+      const elapsed=now-finishedAt;
+      if(autoNext&&elapsed>=SETTLEMENT_MS&&(!finishVoice||elapsed>=FINISH_VOICE_LIMIT_MS)){
+        game.control(room,'next');snapshot();
+      }
+    }
   }catch(error){console.error('Mock tick error',error);}
 },150);
 server.listen(port,'127.0.0.1',()=>console.log('Mock only: http://127.0.0.1:'+port));
