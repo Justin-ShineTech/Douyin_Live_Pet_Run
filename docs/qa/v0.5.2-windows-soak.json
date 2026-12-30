@@ -1,0 +1,153 @@
+{
+  "version": "0.5.2",
+  "test": true,
+  "requestedSeconds": 90,
+  "viewport": [
+    1080,
+    1920
+  ],
+  "render": {
+    "mode": "webgl",
+    "renderer": "ANGLE (Intel, Intel(R) UHD Graphics (0x0000A788) Direct3D11 vs_5_0 ps_5_0, D3D11)"
+  },
+  "samples": [
+    {
+      "seconds": 15.404271600000001,
+      "fps": 111.00181055084994,
+      "frameMsP95": 16.700000000000728,
+      "captureBytes": 3775658,
+      "chromeHeapMiB": 55.34904861450195,
+      "browserCpuPctPerCore": 204.55732341187908,
+      "gatewayCpuPctPerCore": 2.2860329894963725,
+      "browserCpuSeconds": 35.639706,
+      "gatewayCpuSeconds": 0.5625,
+      "browserRssMiB": 1333.5859375,
+      "gatewayRssMiB": 80.02734375,
+      "gpu": [
+        [
+          0,
+          1148
+        ]
+      ],
+      "systemUsedMiB": 22819.0546875
+    },
+    {
+      "seconds": 30.846048500000002,
+      "fps": 103.48549978079271,
+      "frameMsP95": 16.799999999999272,
+      "captureBytes": 8046545,
+      "chromeHeapMiB": 60.510135650634766,
+      "browserCpuPctPerCore": 211.76340139974434,
+      "gatewayCpuPctPerCore": 2.1249173726891493,
+      "browserCpuSeconds": 68.339738,
+      "gatewayCpuSeconds": 0.890625,
+      "browserRssMiB": 1350.9765625,
+      "gatewayRssMiB": 80.83203125,
+      "gpu": [
+        [
+          0,
+          1148
+        ]
+      ],
+      "systemUsedMiB": 22887.5
+    },
+    {
+      "seconds": 46.2120611,
+      "fps": 102.75925453816174,
+      "frameMsP95": 20.599999999998545,
+      "captureBytes": 12160381,
+      "chromeHeapMiB": 60.383087158203125,
+      "browserCpuPctPerCore": 209.1578657172259,
+      "gatewayCpuPctPerCore": 1.8303382101873333,
+      "browserCpuSeconds": 100.478962,
+      "gatewayCpuSeconds": 1.171875,
+      "browserRssMiB": 1351.98828125,
+      "gatewayRssMiB": 81.0859375,
+      "gpu": [
+        [
+          1,
+          1156
+        ]
+      ],
+      "systemUsedMiB": 23026.859375
+    },
+    {
+      "seconds": 61.628982,
+      "fps": 102.41993263388927,
+      "frameMsP95": 16.80000000000291,
+      "captureBytes": 14983059,
+      "chromeHeapMiB": 58.553810119628906,
+      "browserCpuPctPerCore": 194.4442226463003,
+      "gatewayCpuPctPerCore": 2.2296929602849547,
+      "browserCpuSeconds": 130.456274,
+      "gatewayCpuSeconds": 1.515625,
+      "browserRssMiB": 1354.82421875,
+      "gatewayRssMiB": 76.21484375,
+      "gpu": [
+        [
+          0,
+          1159
+        ]
+      ],
+      "systemUsedMiB": 23087.09765625
+    },
+    {
+      "seconds": 76.995465,
+      "fps": 111.93192352472586,
+      "frameMsP95": 16.70000000001164,
+      "captureBytes": 19421075,
+      "chromeHeapMiB": 60.84794616699219,
+      "browserCpuPctPerCore": 217.4324339538202,
+      "gatewayCpuPctPerCore": 1.016823433182466,
+      "browserCpuSeconds": 163.86799200000002,
+      "gatewayCpuSeconds": 1.671875,
+      "browserRssMiB": 1363.64453125,
+      "gatewayRssMiB": 78.5703125,
+      "gpu": [
+        [
+          0,
+          1159
+        ]
+      ],
+      "systemUsedMiB": 23028.0078125
+    }
+  ],
+  "pageErrors": [],
+  "voiceFailures": [],
+  "elapsedSeconds": 90.5759558,
+  "roundsAdvanced": 1,
+  "qa": {
+    "test": true,
+    "round": 3,
+    "phase": "running",
+    "completedRegions": 3,
+    "members": 100,
+    "pets": {
+      "fox": 33,
+      "rabbit": 34,
+      "cloud": 33
+    },
+    "effects": {
+      "accepted": 100,
+      "received": 100,
+      "confirmed": 100,
+      "waiting": 0,
+      "expiredOrEvicted": 0
+    },
+    "voiceOutputActive": true
+  },
+  "voiceClips": 14,
+  "soundFiles": [
+    "ambience.wav",
+    "jump.wav",
+    "land.wav",
+    "cheer.wav"
+  ],
+  "captureBytes": 24250464,
+  "frameMsP50": 8.39999999999418,
+  "frameMsP95": 16.799999999999272,
+  "meanFps": 105.85845772837418,
+  "eventsAttempted": 100,
+  "visibleAcks": 100,
+  "ackP95Ms": 54.02429999999731
+}

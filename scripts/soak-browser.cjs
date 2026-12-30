@@ -67,7 +67,8 @@ async function soak(){
     for(let i=1;i<=100;i++){
       await post('mock',{userId:'p'+i,nickname:'森林伙伴 '+i,type:'COMMENT',detail:['狐狸','兔子','云朵'][i%3]});
     }
-    await post('mock',{userId:'overflow',type:'GIFT',detail:'mock_scarf'},400);
+    // Keep the seeded roster and discard setup feedback before measuring interactions.
+    await post('control',{action:'newSession'});
     browser=await chromium.launch({
       ...(process.env.CHROME_EXECUTABLE?{executablePath:process.env.CHROME_EXECUTABLE}:{}),headless:true,
     });
@@ -131,7 +132,11 @@ async function soak(){
     let event=0,nextSample=start+15000;
     while(performance.now()<deadline){
       const time=performance.now(),kind=event%5;
-      const r=await post('mock',{userId:'p'+(event*13%100+1),nickname:'跑团伙伴',type:kind===1?'GIFT':kind===2?'LIKE':'COMMENT',detail:kind===1?'mock_scarf':'挥手'});
+      const guest=kind===3||kind===4;
+      const r=await post('mock',{userId:guest?'guest':'p'+(event*13%100+1),nickname:'跑团伙伴',
+        type:kind===2?'LIKE':kind===0?'COMMENT':'GIFT',
+        detail:kind===4?'mock_cheer':kind===0?'挥手':'mock_scarf'});
+      if(guest)assert.deepEqual(r.effects,[kind===4?'guest_cheer':'guest_scarf']);
       if(r.effects.length)attempted.set(r.eventId,time);
       event++;
       if(performance.now()>=nextSample){
