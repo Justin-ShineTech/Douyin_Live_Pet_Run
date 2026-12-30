@@ -1,6 +1,14 @@
 # 抖音开放平台接入交接（公开安全摘要）
 记录时间 2026-12-29；不存储 App ID、认证主体姓名、飞书分享 URL、账号凭证、秘密 Key、真实用户资料。用户换账号后如要访问官方平台，应在授权浏览器重新登录并核验原有玩法项目。
 
+## v0.5.2 审核补齐（2026-12-30）
+
+- 最新规则及材料见 [审核资料底稿](review-materials.md)。新增场次围巾、满员场边效果、每条已识别指令的可见反馈和根目录 EXE。关注欢迎在本地模拟，正式关注、粉丝团能力需要分别核验。
+- Mock 的业务去重与反馈持久化同事务完成。前台独立画面优先取得展示权，主播台预览可以接替。只接受当前输出窗口发来的两段回执，第一段为客户端入队，第二段在 Phaser `POST_RENDER` 中核验当前场次和视觉对象；断线后同场补发，游戏换轮不取消待显示互动。超过 5 分钟会标记未履约，2,000 条积压时明确拒绝新的模拟入账。
+- 依 [官方履约上报规范](https://developer.open-douyin.com/docs/resource/zh-CN/interaction/develop/server/live-room-scope/data-open/ack-data-report) 实现独立服务端请求模块 `services/official-douyin/receipts.ts`，使用注入的假传输测试两种 `ack_type`、双重 JSON 和长消息 ID。测试包及本地 Mock 服务不加载此模块。
+- 真实部署顺序建议为原项目审批与能力核验 → 获取直播间信息并绑定获准场次 → 官方推送、签名、去重和失败补查 → 隔离的客户端通道 → 真实收到时间和实际渲染时间 → 持久化两段官方上报结果。真实礼物连击按平台消息 ID、真实数量与获批映射验证。只有第一段已成功才发送第二段。主播端凭证经安全通道送入独立后端，平台凭证留在服务器，日志只留匿名状态。
+- 当前 EXE 可离线启动，并会拒绝带启动参数的调用。生产启动器接收直播伴侣参数、服务端部署、小魔盒上线配置与实际审核仍依赖授权。 [直播信息](https://developer.open-douyin.com/docs/resource/zh-CN/interaction/develop/server/live-room-scope/live-info) · [测试与提审](https://developer.open-douyin.com/docs/resource/zh-CN/interaction/introduction/zn/test%26arraignment)
+
 ## 已完成的官方流程
 - 开放平台创建了名为「晨光森林跑团」的直播玩法。
 - 按要求复制了官方飞书评估模板、填写玩法/系统/合规内容，已将 v0.3 65.03 秒 540×960 H.264 **无音轨本地 Mock 实机录屏直接嵌入**，不是仅外链；视频中的 10/10 模拟互动都取得画面 ACK，五区域正确结算。
@@ -34,7 +42,7 @@
 5. douyinLive 候选开源仓库：https://github.com/jwwsjlm/douyinLive 。用户以前提出可参考；**目前未接入、不作为生产数据源、不使用规避平台控制的采集方式**。优先官方授权；只在许可/合规确认后评估其协议、许可证、维护状态与可靠性。用于开发的 Skill 可帮助规范工作，但实时事件采集应该是独立 adapter/service，不是语言模型 Agent。
 6. 未经审批不连接真实平台、开播、收费、发布或代替用户接受新法律条款。
 
-## v0.5.1 开发准备
+## v0.5.1 历史开发准备
 
 已查阅公开的准入、评论和履约说明。真实应用的互动能力仍须在原项目内逐项核验。真实评论命令应以后台已配置的关键字为准。新增的本地「狐狸」「兔子」「云朵」命令需要纳入下次自测和改版评估。关注和加入粉丝团也需要分别核对对应事件语义。 [准入规则](https://developer.open-douyin.com/docs/resource/zh-CN/interaction/introduction/live-play/creation) · [评论能力](https://developer.open-douyin.com/docs/resource/zh-CN/interaction/jierushuoming/hudongshuju/pinglunshuju)
 

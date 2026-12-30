@@ -17,7 +17,7 @@ function soundSettings(){
     return {enabled:settings.enabled===true,volume:Number.isFinite(settings.volume)?Math.max(0,Math.min(100,settings.volume)):35};
   }catch{return {enabled:false,volume:35};}
 }
-type Log={eventId:string;nickname:string;effects:string[];confirmed:boolean};
+type Log={eventId:string;nickname:string;effects:string[];confirmed:boolean;expired?:boolean};
 function App(){
   const [state,setState]=useState<RoomState|null>(null),[connected,setConnected]=useState(false),[autoNext,setAutoNext]=useState(true);
   const [logs,setLogs]=useState<Log[]>([]),[uid,setUid]=useState('viewer_1'),[nickname,setNickname]=useState('小橘子'),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -62,18 +62,24 @@ function App(){
   },[]);
   useEffect(()=>{
     let closed=false,retry:number|undefined;
+    function announceRenderer(){
+      if(socket.current?.readyState===WebSocket.OPEN)socket.current.send(JSON.stringify({
+        type:'renderer_ready',visible:document.visibilityState==='visible',output:canvasOnly
+      } satisfies ClientMessage));
+    }
     function connect(){
       const ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');socket.current=ws;
-      ws.onopen=()=>setConnected(true);
+      ws.onopen=()=>{setConnected(true);announceRenderer();};
       ws.onmessage=event=>{
         try{
           const m=JSON.parse(event.data) as ServerMessage;
           if(m.type==='snapshot'){voice.current?.setRound(m.state.round);last.current=m.state;setState(m.state);setAutoNext(m.autoNext);scene.current?.setState(m.state);}
           if(m.type==='effect_history'){
-            setLogs(m.entries.map(({effect,confirmed})=>({eventId:effect.eventId,nickname:effect.nickname,effects:effect.effects,confirmed})).reverse());
-            for(const entry of m.entries.filter(entry=>entry.replay).slice(-6))scene.current?.effect(entry.effect);
+            setLogs(m.entries.map(({effect,confirmed,expired})=>({eventId:effect.eventId,nickname:effect.nickname,effects:effect.effects,confirmed,expired})));
           }
-          if(m.type==='effect'){scene.current?.effect(m);setLogs(old=>[{eventId:m.eventId,nickname:m.nickname,effects:m.effects,confirmed:false},...old].slice(0,20));}
+          if(m.type==='effect')scene.current?.effect(m);
+          if(m.type==='renderer_status'&&!m.active)scene.current?.clearEffects();
+          if(m.type==='effect_notice'){const e=m.effect;setLogs(old=>[{eventId:e.eventId,nickname:e.nickname,effects:e.effects,confirmed:false},...old].slice(0,20));}
           if(m.type==='voice_owner'){setVoiceOwner(m.owned);setVoiceOccupied(m.occupied);voice.current?.setOwned(m.owned);}
           if(m.type==='voice_reset')voice.current?.setRound(m.round);
           if(m.type==='voice')voice.current?.enqueue(m.intent);
@@ -82,7 +88,8 @@ function App(){
       };
       ws.onclose=()=>{setConnected(false);setVoiceOwner(false);setVoiceOccupied(false);voice.current?.setOwned(false);scene.current?.clearEffects();if(!closed)retry=window.setTimeout(connect,1100);};ws.onerror=()=>ws.close();
     }
-    connect();return()=>{closed=true;window.clearTimeout(retry);socket.current?.close();};
+    document.addEventListener('visibilitychange',announceRenderer);
+    connect();return()=>{closed=true;document.removeEventListener('visibilitychange',announceRenderer);window.clearTimeout(retry);socket.current?.close();};
   },[]);
   async function api(path:string,data:unknown){
     const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
@@ -108,7 +115,7 @@ function App(){
   const renderPreview=<div className="preview-shell"><div className="game-mount" ref={mount} aria-label="森林跑团直播画面"/></div>;
   if(canvasOnly)return <main className="output-view">{renderPreview}<div className="output-audio-controls"><button className="output-audio" aria-label={voiceOwner?'关闭直播画面语音':'启用直播画面语音'} title={voiceLabel} disabled={!connected||(!voiceOwner&&voiceOccupied)} onClick={toggleVoice}>{voiceOwner?'语音 · 开':'语音 · 关'}</button><button className="output-audio" aria-label="直播画面音效" aria-pressed={sound.enabled} disabled={!voiceOwner} onClick={()=>soundChange({...sound,enabled:!sound.enabled})}>音效 · {sound.enabled?'开':'关'}</button></div>{!connected&&<div className="disconnect">正在连接本地游戏…</div>}</main>;
   return <div className="workspace">
-    <header className="topbar"><div className="brand"><div className="brandmark">森</div><div><h1>晨光森林跑团</h1><p>本地直播原型 · v0.5.1</p></div></div><div className="top-actions"><span className={'connection '+(connected?'online':'')}><i/>{connected?'已连接':'连接中'}</span><a className="ghost-link" href="/game" target="_blank" rel="noreferrer">打开直播画面 ↗</a></div></header>
+    <header className="topbar"><div className="brand"><div className="brandmark">森</div><div><h1>晨光森林跑团</h1><p>本地直播原型 · v0.5.2</p></div></div><div className="top-actions"><span className={'connection '+(connected?'online':'')}><i/>{connected?'已连接':'连接中'}</span><a className="ghost-link" href="/game" target="_blank" rel="noreferrer">打开直播画面 ↗</a></div></header>
     <main className="studio">
       <section className="preview-column"><div className="preview-heading"><span>直播预览</span><small>9:16 · 1080 × 1920</small></div>{renderPreview}</section>
       <aside className="controls">
@@ -118,6 +125,8 @@ function App(){
           <p className="preview-foot">当前区域：{state?stageAt(courseDistance(state)).stage.name+' · '+stageAt(courseDistance(state)).stage.feature:'等待出发'}</p><label className="switch"><input type="checkbox" checked={autoNext} disabled={busy} onChange={e=>work(()=>control('autoNext',{enabled:e.target.checked}))}/> 完成后自动开启下一轮</label>
         </section>
         <section className="card"><div className="card-head"><h2>模拟互动</h2><span className="tag">MOCK</span></div>
+          <p className="voice-note">第 {state?.liveSession??1} 场 · 围巾本场有效。满员时，围巾在展示区亮相，欢呼照常播放。</p>
+          <button disabled={busy||!connected} onClick={()=>{if(window.confirm('结束本场并清除围巾和待显示互动？本月成员记录会保留。'))void work(()=>control('newSession'));}}>结束本场 · 开启新场</button>
           <div className="fields"><label>观众 ID<input value={uid} onChange={e=>setUid(e.target.value)} maxLength={100}/></label><label>昵称<input value={nickname} onChange={e=>setNickname(e.target.value)} maxLength={16}/></label></div>
           <div className="pet-controls">
             <label>免费角色 <select aria-label="免费角色" value={currentPet?.skinId??''} disabled={busy||!connected} onChange={e=>work(()=>mock('COMMENT',PETS[e.target.value as PetSkin]))}>
@@ -140,7 +149,7 @@ function App(){
         <section className="card"><div className="card-head"><h2>成员记录</h2><span className="subtle">{state?.assetPeriod??'本月'}有效 · 月末清零</span></div>
           <div className="table-scroll"><table><thead><tr><th>昵称</th><th>角色</th><th>区域数</th><th>里程</th><th>装扮</th></tr></thead><tbody>{[...(state?.players??[])].map(p=><tr key={p.userId}><td>{p.userId===state?.leaderId&&<span className="star">★ </span>}{p.nickname}</td><td>{PETS[p.skinId]}</td><td>{p.totalLaps}</td><td>{Math.floor(p.totalDistance)} m</td><td>{p.outfitId==='scarf_mint'?'薄荷围巾':'基础'}</td></tr>)}</tbody></table>{!state?.players.length&&<div className="empty">还没有成员，模拟一次加入试试。</div>}</div>
         </section>
-        <section className="card"><div className="card-head"><h2>互动日志</h2><a className="ghost-link" href="/api/qa" download="mock-qa.json">导出匿名验收</a></div><div className="event-list">{logs.map(l=><div className="event" key={l.eventId}><div><strong>{l.nickname}</strong><small>{l.effects.map(x=>({join_leaf:'入队',choose_pet:'选择角色',equip_scarf:'围巾换装',cheer_bloom:'欢呼',greet_wave:'挥手',like_heart:'点赞感谢',follow_welcome:'关注欢迎'})[x]??x).join(' · ')}</small></div><span className={l.confirmed?'confirmed':'pending'}>{l.confirmed?'画面已显示':'等待画面'}</span></div>)}{!logs.length&&<div className="empty">新的互动会显示在这里。</div>}</div></section>
+        <section className="card"><div className="card-head"><h2>互动日志</h2><a className="ghost-link" href="/api/qa" download="mock-qa.json">导出匿名验收</a></div><div className="event-list">{logs.map(l=><div className="event" key={l.eventId}><div><strong>{l.nickname}</strong><small>{l.effects.map(x=>({join_leaf:'入队',already_joined:'已在队里',room_full:'队伍已满',choose_pet:'选择角色',equip_scarf:'围巾换装',guest_scarf:'围巾展示',cheer_bloom:'欢呼',guest_cheer:'场边欢呼',greet_wave:'挥手',guest_wave:'场边挥手',like_heart:'点赞感谢',follow_welcome:'关注欢迎'})[x]??x).join(' · ')}</small></div><span className={l.confirmed?'confirmed':'pending'}>{l.confirmed?'画面已显示':l.expired?'画面超时':'等待画面'}</span></div>)}{!logs.length&&<div className="empty">新的互动会显示在这里。</div>}</div></section>
       </aside>
     </main>
   </div>;

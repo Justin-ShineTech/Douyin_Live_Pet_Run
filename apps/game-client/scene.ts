@@ -27,6 +27,7 @@ export class RunScene extends Phaser.Scene {
   private settlement!:Phaser.GameObjects.Container;private settlementSummary!:Phaser.GameObjects.Text;
   private toastUntil=0;private lastRound=0;private lastLap=0;private sendAck:(m:ClientMessage)=>void;
   private pending:EffectMessage[]=[];private rings:Ring[]=[];
+  private badge:Phaser.GameObjects.Sprite|Phaser.GameObjects.Text|null=null;
   private pathDistance=0;private targetDistance=0;private cameraX=0;private lastStage=-1;private drawnCameraX=NaN;
   constructor(sendAck:(m:ClientMessage)=>void,private readonly playCue:(cue:RunCue)=>void){super('run');this.sendAck=sendAck;}
   preload(){
@@ -60,11 +61,18 @@ export class RunScene extends Phaser.Scene {
     this.settlementSummary=this.add.text(0,33,'',{fontFamily:FONT,fontSize:'34px',color:'#47645b'}).setOrigin(.5);
     this.settlement=this.add.container(HUD_X,651,[settlementPlate,settlementTitle,this.settlementSummary]).setDepth(3003).setVisible(false);
     this.add.text(32,22,'本地模拟 · MOCK',{fontFamily:FONT,fontSize:'23px',color:'#f6f9ef',backgroundColor:'#2e5949',padding:{x:12,y:7}}).setDepth(4000);
+    this.add.text(HUD_X,103,'围巾仅限本场 · 成员记录本月有效',{fontFamily:FONT,fontSize:'26px',color:'#fff6df',backgroundColor:'#294d3c',padding:{x:14,y:8}}).setOrigin(.5).setDepth(3004);
     this.ready=true;if(this.state)this.sync(this.state);else this.drawWorld();
   }
   setState(s:RoomState){this.state=s;if(this.ready)this.sync(s);}
-  effect(m:EffectMessage){if(this.pending.length<24&&!this.pending.some(event=>event.eventId===m.eventId))this.pending.push(m);}
+  effect(m:EffectMessage){
+    if(!this.pending.some(event=>event.eventId===m.eventId))this.pending.push(m);
+    this.receipt(m,'renderer_received');
+  }
   clearEffects(){this.pending=[];}
+  private receipt(m:EffectMessage,type:'renderer_received'|'renderer_ack'){
+    this.sendAck({type,eventId:m.eventId,revision:m.revision,session:m.session,test:true});
+  }
   private sync(s:RoomState){
     const restart=this.lastRound!==s.round;
     this.targetDistance=courseDistance(s);
@@ -77,7 +85,8 @@ export class RunScene extends Phaser.Scene {
         a.worldX=START_X+this.pathDistance+formationSlot(a.slot,this.pathDistance,count).offset;
         a.airborne=false;a.landing=0;a.celebrateAt=-Infinity;
       }
-      this.pending=this.pending.filter(m=>m.round===s.round);
+      this.pending=this.pending.filter(m=>m.session===s.liveSession);
+      this.badge?.destroy();this.badge=null;
       this.lastStage=-1;
       if(this.lastRound)this.notice('新一轮冒险出发！');
     }else if(s.lap!==this.lastLap&&s.lap>0&&s.phase!=='finished'){
@@ -88,7 +97,7 @@ export class RunScene extends Phaser.Scene {
     this.count.setText(activeCount+' 位伙伴');
     this.lap.setText(s.lap+' / '+s.lapTarget+' 区域');
     this.progress.width=724*this.targetDistance/TOTAL_LENGTH;
-    this.status.setText(({lobby:'等待伙伴加入',running:'向着下一站前进！',paused:'休息一下',finished:'探险完成 · 等待下一轮'})[s.phase]);
+    this.status.setText(({lobby:activeCount===0?'等待伙伴加入':'等待主播带队出发',running:'向着下一站前进！',paused:'休息一下',finished:'探险完成 · 等待下一轮'})[s.phase]);
     this.settlementSummary.setText(s.lap+' / '+s.lapTarget+' 区域 · '+activeCount+' 位伙伴');
     this.settlement.setVisible(s.phase==='finished');
     this.place(s);
@@ -134,40 +143,47 @@ export class RunScene extends Phaser.Scene {
   private notice(text:string){this.toast.setText(text).setVisible(true);this.toastPlate.setVisible(true);this.toastUntil=this.lastMs+1700;}
   private renderEffect(m:EffectMessage){
     if(!this.state||m.revision>this.state.revision)return false;
-    if(m.round!==this.state.round)return true;
-    if(m.effects.includes('like_heart')||m.effects.includes('follow_welcome')){
-      const liking=m.effects.includes('like_heart');
-      const message=shortName(m.nickname)+(liking?' 送来爱心点赞！':' 欢迎关注跑团！');
-      this.notice(message);
-      const symbol=this.add.text(HUD_X,600,liking?'♥':'✦',{fontFamily:FONT,fontSize:'72px',color:liking?'#ff8d9e':'#ffde83',stroke:'#fff4e2',strokeThickness:4}).setOrigin(.5).setDepth(3005);
-      this.tweens.add({targets:symbol,y:654,alpha:0,scale:1.6,duration:1200,onComplete:()=>symbol.destroy()});
-      this.game.events.once(Phaser.Core.Events.POST_RENDER,()=>{
-        if(document.visibilityState==='visible'&&this.toast.visible&&this.toast.text===message&&symbol.visible&&this.state?.round===m.round){
-          this.sendAck({type:'renderer_ack',eventId:m.eventId,revision:this.state.revision,test:true});
-        }
-      });
-      return true;
-    }
+    if(m.session!==this.state.liveSession){this.pending.shift();return true;}
+    if(document.visibilityState!=='visible')return false;
     const player=this.state.players.find(p=>p.userId===m.userId&&p.status==='active');
-    if(!player)return true;
-    this.focus=m.userId;this.focusUntil=this.lastMs+1800;this.place(this.state);
-    const a=this.actors.get(m.userId);if(!a)return true;
-    if(a.sprite.x<35||a.sprite.x>W-35)return false;
-    const scarf=m.effects.includes('equip_scarf'),skin=m.skinId;
-    const actualTexture=a.sprite.texture.key;
-    if(scarf&&(player.outfitId!=='scarf_mint'||actualTexture!==textureKey(player.skinId,true)))return true;
-    if(skin&&(skin!==player.skinId||actualTexture!==textureKey(skin,player.outfitId==='scarf_mint')))return true;
-    const cheer=m.effects.includes('cheer_bloom');
-    const verb=scarf?'换上了新围巾！':skin?'选择了'+PETS[skin]+'！':m.effects.includes('join_leaf')?'加入了探险队！':cheer?'为大家加油！':'向大家打招呼！';
-    if(cheer||m.effects.includes('greet_wave'))a.celebrateAt=this.lastMs;
-    const message=shortName(m.nickname)+' '+verb;
+    const effect=m.effects.at(-1);
+    const scarf=effect==='equip_scarf'||effect==='guest_scarf';
+    const cheer=effect==='cheer_bloom'||effect==='guest_cheer';
+    const pet=effect==='choose_pet';
+    const appearance=scarf?textureKey(player?.skinId??m.skinId??'fox',true)
+      :pet&&m.skinId?textureKey(m.skinId,Boolean(player?.outfitId)):null;
+    if(appearance&&!this.textures.exists(appearance))return false;
+    if(player){
+      this.focus=m.userId;this.focusUntil=this.lastMs+1800;this.place(this.state);
+    }
+    const verb={
+      equip_scarf:'换上了薄荷围巾！',guest_scarf:'点亮了薄荷围巾展示！',
+      cheer_bloom:'点亮了团队欢呼！',guest_cheer:'在队外点亮团队欢呼！',
+      join_leaf:'加入了探险队！',already_joined:'已经在探险队里',
+      room_full:'队伍已满 · 仍可挥手和点赞',greet_wave:'向大家挥了挥手！',guest_wave:'在场边向大家挥手！',
+      like_heart:'送来爱心点赞！',follow_welcome:'欢迎关注跑团！',
+    }[effect??'']??(pet&&m.skinId?'选择了'+PETS[m.skinId]+'！':'');
+    if(!verb)return false;
+    const message=shortName(m.nickname)+(m.effects.includes('join_leaf')&&effect!=='join_leaf'?' 入队 · ':' ')+verb;
     this.notice(message);
-    const ring=this.add.ellipse(a.sprite.x,a.sprite.y-12,100,44,0xffdf83,.25).setStrokeStyle(5,0xfff6b0,.9).setDepth(2500);
-    const item={shape:ring,actor:a};this.rings.push(item);
-    this.tweens.add({targets:ring,scaleX:2,scaleY:2,alpha:0,duration:850,onComplete:()=>{this.rings=this.rings.filter(r=>r!==item);ring.destroy();}});
+    this.badge?.destroy();
+    const a=this.actors.get(m.userId);
+    const symbol=effect==='like_heart'?'♥':cheer?'✦ ✦ ✦':effect==='guest_wave'||effect==='greet_wave'?'👋':'✦';
+    const badge=this.badge=appearance
+      ?this.add.sprite(HUD_X,688,appearance,POSE.idle).setScale(.86).setDepth(3005)
+      :this.add.text(HUD_X,614,symbol,{fontFamily:FONT,fontSize:cheer?'84px':'63px',color:effect==='like_heart'?'#ff8d9e':'#ffde83',stroke:'#365642',strokeThickness:5}).setOrigin(.5).setDepth(3005);
+    if(a){
+      if(cheer||effect==='greet_wave')a.celebrateAt=this.lastMs;
+      const ring=this.add.ellipse(a.sprite.x,a.sprite.y-12,100,44,0xffdf83,.25).setStrokeStyle(5,0xfff6b0,.9).setDepth(2500);
+      const item={shape:ring,actor:a};this.rings.push(item);
+      this.tweens.add({targets:ring,scaleX:2,scaleY:2,alpha:0,duration:850,onComplete:()=>{this.rings=this.rings.filter(r=>r!==item);ring.destroy();}});
+    }
     this.game.events.once(Phaser.Core.Events.POST_RENDER,()=>{
-      if(document.visibilityState==='visible'&&this.actors.get(m.userId)===a&&a.sprite.visible&&a.sprite.x>=35&&a.sprite.x<=W-35&&a.sprite.texture.key===actualTexture&&this.toast.visible&&this.toast.text===message&&this.state?.round===m.round){
-        this.sendAck({type:'renderer_ack',eventId:m.eventId,revision:this.state.revision,test:true});
+      if(document.visibilityState==='visible'&&this.pending[0]===m&&badge.active&&badge.visible
+        &&(!appearance||(badge instanceof Phaser.GameObjects.Sprite&&badge.texture.key===appearance))
+        &&this.toast.visible&&this.toast.text===message&&this.state?.liveSession===m.session){
+        this.receipt(m,'renderer_ack');
+        this.pending.shift();
         if(cheer)this.playCue('cheer');
       }
     });
@@ -199,7 +215,7 @@ export class RunScene extends Phaser.Scene {
     this.lastMs=time;if(!this.state||!this.ready)return;
     const dt=Math.min(delta,120),running=this.state.phase==='running';
     if(this.focus&&time>this.focusUntil){this.focus=null;this.place(this.state);}
-    if(time>this.toastUntil){this.toast.setVisible(false);this.toastPlate.setVisible(false);}
+    if(time>this.toastUntil){this.toast.setVisible(false);this.toastPlate.setVisible(false);this.badge?.destroy();this.badge=null;}
     this.pathDistance+=(this.targetDistance-this.pathDistance)*(1-Math.exp(-dt/90));
     if(Math.abs(this.targetDistance-this.pathDistance)<.05)this.pathDistance=this.targetDistance;
     this.cameraX=followCamera(START_X+this.pathDistance,this.cameraX,dt);
@@ -238,7 +254,7 @@ export class RunScene extends Phaser.Scene {
     }
     for(const r of this.rings)if(r.actor.sprite.active)r.shape.setPosition(r.actor.sprite.x,r.actor.sprite.y-12);
     if(this.pending.length&&(!this.toast.visible||time>this.toastUntil-1250)){
-      const m=this.pending[0];if(this.renderEffect(m))this.pending.shift();
+      this.renderEffect(this.pending[0]);
     }
   }
 }

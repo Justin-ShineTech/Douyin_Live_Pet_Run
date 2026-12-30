@@ -1,31 +1,36 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {RendererAcks} from '../packages/game-engine/renderer-ack.ts';
+import {DatabaseSync} from 'node:sqlite';
 import type {EffectMessage} from '../packages/protocol/realtime.ts';
 import {spawn} from 'node:child_process';
 import {createServer} from 'node:net';
 import {once} from 'node:events';
 import {WebSocket} from 'ws';
-const m:EffectMessage={type:'effect',eventId:'id1',userId:'u',nickname:'伙伴',effects:['equip_scarf'],revision:3,round:1,test:true};
-test('mock renderer ACK: unknown, stale, invalid, expired and duplicate are rejected',()=>{
-  const a=new RendererAcks();a.add(m,100);
-  assert.equal(a.accept({type:'renderer_ack',eventId:'unknown',revision:3,test:true},100),null);
-  assert.equal(a.accept({type:'renderer_ack',eventId:'id1',revision:2,test:true},100),null);
-  assert.equal(a.accept({type:'renderer_ack',eventId:'id1',revision:3,test:false},100),null);
-  assert.deepEqual(a.accept({type:'renderer_ack',eventId:'id1',revision:3,test:true},100),{type:'ack',eventId:'id1',revision:3,test:true});
-  assert.equal(a.accept({type:'renderer_ack',eventId:'id1',revision:4,test:true},101),null);
-  a.add({...m,eventId:'id2'},200);
-  assert.equal(a.accept({type:'renderer_ack',eventId:'id2',revision:3,test:true},30201),null);
-});
-test('recent feedback retains confirmed history and limits retries to the active round',()=>{
-  const a=new RendererAcks();
-  a.add(m,100);
-  a.add({...m,eventId:'past',round:0},100);
-  assert.deepEqual(a.recent(1,100).map(e=>e.replay),[true,false]);
-  assert.equal(a.accept({type:'renderer_ack',eventId:'past',revision:3,test:true},100,1),null);
-  assert.ok(a.accept({type:'renderer_ack',eventId:'id1',revision:3,test:true},100,1));
-  assert.deepEqual(a.recent(1,100).map(e=>[e.confirmed,e.replay]),[[true,false],[false,false]]);
-  assert.deepEqual(a.counts(30100),{received:2,confirmed:1,waiting:0,expiredOrEvicted:1});
+const m:EffectMessage={type:'effect',eventId:'id1',userId:'u',nickname:'伙伴',effects:['equip_scarf'],revision:3,round:1,session:1,test:true};
+const receipt=(effect:EffectMessage,type:'renderer_received'|'renderer_ack')=>({type,eventId:effect.eventId,revision:effect.revision,session:effect.session,test:true});
+test('两段确认、时间窗、礼物优先及直播场次隔离',()=>{
+  const db=new DatabaseSync(':memory:');
+  try{
+    const a=new RendererAcks(db);
+    const free={...m,eventId:'free'};
+    a.add('r',free,100,false);
+    a.add('r',m,100,true);
+    assert.deepEqual(a.pending('r',1,100).map(e=>e.eventId),['id1','free']);
+    assert.deepEqual(a.pending('r',2,100),[]);
+    const ack=receipt(m,'renderer_ack');
+    assert.equal(a.accept('r',m,ack,100),false);
+    assert.equal(a.accept('r',m,{...receipt(m,'renderer_received'),session:2},101),false);
+    assert.equal(a.accept('r',m,receipt(m,'renderer_received'),101),true);
+    for(const invalid of [{...ack,eventId:'unknown'},{...ack,revision:2},{...ack,test:false}, {...ack,session:2}]){
+      assert.equal(a.accept('r',m,invalid,102),false);
+    }
+    assert.equal(a.accept('r',m,ack,102),true);
+    assert.equal(a.accept('r',m,ack,102),false);
+    assert.equal(a.accept('r',free,receipt(free,'renderer_received'),300100),false);
+    assert.deepEqual(a.recent('r',1,300100).map(e=>[e.confirmed,e.expired]),[[true,false],[false,true]]);
+    assert.deepEqual(a.counts('r',1,300100),{accepted:2,received:1,confirmed:1,waiting:0,expiredOrEvicted:1});
+  }finally{db.close();}
 });
 test('local HTTP + WS: join, gift, auto progress, pause, reconnect and mock ACK', {timeout:12000},async()=>{
   const probe=createServer();probe.listen(0,'127.0.0.1');await once(probe,'listening');const addr=probe.address();assert(addr&&typeof addr==='object');const port=addr.port;await new Promise<void>(r=>probe.close(()=>r()));
@@ -42,6 +47,7 @@ test('local HTTP + WS: join, gift, auto progress, pause, reconnect and mock ACK'
     assert((await fetch(endpoint+'/')).ok);assert((await fetch(endpoint+'/characters/fox_plain_run.png')).ok);
     const ws=new WebSocket('ws://127.0.0.1:'+port+'/ws');wsList.push(ws);
     ws.on('message',data=>seen.push(JSON.parse(data.toString())));await once(ws,'open');await waitFor(()=>seen.some(e=>e.type==='snapshot'));
+    ws.send(JSON.stringify({type:'renderer_ready',visible:true,output:false}));
     // Two clients cannot both play. Only the owner receives voice intents.
     const listener=new WebSocket('ws://127.0.0.1:'+port+'/ws');wsList.push(listener);
     const second:any[]=[];listener.on('message',b=>second.push(JSON.parse(b.toString())));
@@ -58,12 +64,14 @@ test('local HTTP + WS: join, gift, auto progress, pause, reconnect and mock ACK'
     const gift=await post('/api/mock',{userId:'u',nickname:'测试',type:'GIFT',detail:'mock_scarf'});
     assert.equal(gift.state.players[0].outfitId,'scarf_mint');assert.equal(gift.rendererConfirmed,false);
     await waitFor(()=>seen.some(e=>e.type==='effect'&&e.eventId===gift.eventId));
+    const effect=seen.find(e=>e.type==='effect'&&e.eventId===gift.eventId);
     assert(!seen.some(x=>x.type==='voice'&&x.intent.id===gift.eventId),'must not thank before render ACK');
-    ws.send(JSON.stringify({type:'renderer_ack',eventId:gift.eventId,revision:gift.state.revision,test:true}));
+    ws.send(JSON.stringify(receipt(effect,'renderer_received')));
+    ws.send(JSON.stringify(receipt(effect,'renderer_ack')));
     await waitFor(()=>seen.some(e=>e.type==='ack'&&e.eventId===gift.eventId));
     await waitFor(()=>seen.some(x=>x.type==='voice'&&x.intent.id===gift.eventId&&x.intent.clip==='scarf'));
     assert(!second.some(x=>x.type==='voice'));
-    ws.send(JSON.stringify({type:'renderer_ack',eventId:gift.eventId,revision:gift.state.revision,test:true}));
+    ws.send(JSON.stringify(receipt(effect,'renderer_ack')));
     await new Promise(r=>setTimeout(r,100));
     assert.equal(seen.filter(x=>x.type==='voice'&&x.intent.id===gift.eventId).length,1);
     ws.send(JSON.stringify({type:'voice_release'}));await waitFor(()=>second.some(x=>x.type==='voice_owner'&&!x.occupied));

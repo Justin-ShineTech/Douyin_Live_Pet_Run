@@ -1,5 +1,13 @@
 # Windows 测试包复现说明
 
+## v0.5.2 EXE 测试包
+
+在 Windows x64 的干净 Git 工作树上执行 `npm ci` 后，用下方命令打包。编译启动器使用 Windows .NET Framework 4.x 所带的 C# 编译器。目标机器需要 Windows x64、可用的 .NET Framework 4.x 和浏览器，Node.js 已随包提供。
+
+归档结构为 `MorningGrove_0.5.2.zip` → `MorningGrove_0.5.2/Start_Game.exe`。包内 `RELEASE.json` 和 ZIP 外的 SHA-256 文件用于校验来源。把整个 ZIP 解压后运行 `Start_Game.exe`。主播台为 127.0.0.1:8765，独立画面为 `/game`。端口可通过 `PET_RUN_PORT` 指定，`PET_RUN_NO_BROWSER=1` 用于自动化测试。保持启动窗口，Ctrl+C 结束。
+
+这是离线模拟包，EXE 只允许无参数启动。抖音直播伴侣调试时会传入房间凭证，需正式版客户端就绪后才可联调。真实 EXE 上传、版本审核和小魔盒发布按授权流程执行。 [玩法客户端包体要求](https://developer.open-douyin.com/docs/resource/zh-CN/interaction/jierushuoming/pingtaijichu/zipmanage)
+
 ## v0.5.1 构建和运行
 
 测试包内含 Windows x64 Node.js、已编译前端、Mock 网关、运行时依赖与第三方许可证。构建前进入干净的 Git 工作树并执行 `npm ci`。下载 Node 24 的 `node-v…-win-x64.zip` 和同一版本的 `SHASUMS256.txt`。官方取包入口见 [Node.js 24.24.0](https://nodejs.org/en/blog/release/v24.24.0)。

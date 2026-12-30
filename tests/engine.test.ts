@@ -9,7 +9,7 @@ import {mockEvent} from '../services/live-gateway/mock.ts';
 test('首次加入、相同事件幂等和同人重复加入',()=>{
  const g=new GameEngine();
  try { const e=mockEvent('r','u','小橘子','JOIN');assert.deepEqual(g.apply(e).effects,['join_leaf']);
- assert.equal(g.apply(e).duplicate,true); assert.deepEqual(g.apply(mockEvent('r','u','小橘子','JOIN')).effects,[]);
+ assert.equal(g.apply(e).duplicate,true); assert.deepEqual(g.apply(mockEvent('r','u','小橘子','JOIN')).effects,['already_joined']);
  assert.equal(g.snapshot('r').players.length,1); } finally{g.close();}
 });
 test('礼物入队并换装、非业务ACK、未知礼物拒绝',()=>{
@@ -37,18 +37,33 @@ test('启动暂停、轮换领跑、5圈结算、下一轮保留成员',()=>{
  const next=g.control('r','next');assert.equal(next.round,2);assert.equal(next.lap,0);assert.equal(next.players[0].totalLaps,5);
  }finally{g.close();}
 });
-test('100人模拟容量，拒绝溢出且事务不污染',()=>{
+test('满员时免费加入有回应，两种礼物继续展示且不改变竞速状态',()=>{
  const g=new GameEngine();try{
  for(let i=0;i<100;i++)g.apply(mockEvent('r','u'+i,'伙伴'+i,'JOIN'));
- assert.throws(()=>g.apply(mockEvent('r','overflow','额外','JOIN')));
- assert.equal(g.snapshot('r').players.length,100);
+ const before=g.snapshot('r');
+ assert.deepEqual(g.apply(mockEvent('r','overflow','额外','JOIN')).effects,['room_full']);
+ assert.deepEqual(g.apply(mockEvent('r','overflow','额外','COMMENT','兔子')).effects,['room_full']);
+ assert.deepEqual(g.apply(mockEvent('r','overflow','额外','COMMENT','挥手')).effects,['guest_wave']);
+ const scarf=mockEvent('r','overflow','额外','GIFT','mock_scarf');
+ assert.deepEqual(g.apply(scarf).effects,['guest_scarf']);
+ assert.deepEqual(g.apply(scarf).effects,[]);
+ assert.deepEqual(g.apply(mockEvent('r','overflow','额外','GIFT','mock_cheer')).effects,['guest_cheer']);
+ const after=g.snapshot('r');
+ assert.deepEqual(after.players,before.players);
+ assert.equal(after.leaderId,before.leaderId);assert.equal(after.speed,before.speed);
+ assert.equal(after.lapProgress,before.lapProgress);
  g.control('r','start');assert.equal(g.tick('r',50).phase,'finished');
  }finally{g.close();}
 });
 test('SQLite 重启保存; 已应用礼物不重复创建',()=>{
  const dir=mkdtempSync(join(tmpdir(),'pet-run-'));const path=join(dir,'test.sqlite');let g=new GameEngine(path);
- try {const event=mockEvent('r','u','狐狸','GIFT','mock_scarf');g.apply(event);
+ try {const event=mockEvent('r','u','狐狸','GIFT','mock_scarf');const gift=g.apply(event);
+ assert.ok(gift.delivery);
+ assert.equal(g.renderer.accept('r',gift.delivery,{type:'renderer_received',eventId:event.eventId,revision:gift.state.revision,session:1,test:true}),true);
  g.apply(mockEvent('r','u','狐狸','COMMENT','兔子'));g.setAutoNext('r',false);g.close();g=new GameEngine(path);
+ const recovered=g.renderer.pending('r',1)[0];
+ assert.equal(recovered.eventId,event.eventId);
+ assert.equal(g.renderer.counts('r',1).received,1);
  assert.equal(g.snapshot('r').players[0].outfitId,'scarf_mint');
  assert.equal(g.snapshot('r').players[0].skinId,'rabbit');
  assert.equal(g.autoNext('r'),false);assert.equal(g.autoNext('other'),true);assert.equal(g.apply(event).duplicate,true);}
@@ -68,7 +83,28 @@ test('免费角色选择可入队，同一成员切换后保留装扮和跑团�
   assert.equal(changed.state.speed,before.speed);
   assert.equal(changed.state.leaderId,before.leaderId);
   assert.equal(changed.state.lapProgress,before.lapProgress);
-  assert.deepEqual(g.apply(mockEvent('r','u','伙伴','COMMENT','兔子')).effects,[]);
+  assert.deepEqual(g.apply(mockEvent('r','u','伙伴','COMMENT','兔子')).effects,['choose_pet']);
+ }finally{g.close();}
+});
+
+test('围巾跨游戏轮次，主播结束模拟场次时清空装扮和待展示效果',()=>{
+ let now=Date.now();
+ const g=new GameEngine(':memory:',()=>now);
+ try{
+  const paid={...mockEvent('r','u','伙伴','GIFT','mock_scarf'),occurredAt:now};
+  g.apply(paid);g.control('r','start');g.tick('r',10);
+  const next=g.control('r','next');
+  assert.equal(next.players[0].outfitId,'scarf_mint');
+  assert.equal(g.renderer.pending('r',next.liveSession,now)[0].eventId,paid.eventId);
+  now++;
+  const session=g.control('r','newSession');
+  assert.equal(session.liveSession,next.liveSession+1);
+  assert.equal(session.players[0].outfitId,null);
+  assert.equal(session.players[0].totalLaps,1);
+  assert.equal(session.phase,'lobby');
+  assert.deepEqual(g.renderer.pending('r',next.liveSession,now),[]);
+  assert.equal(g.apply(paid).duplicate,true);
+  assert.throws(()=>g.apply({...paid,eventId:'stale'}),/过期/);
  }finally{g.close();}
 });
 test('昵称基础清洗与免费弹幕指令',()=>{

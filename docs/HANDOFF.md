@@ -1,9 +1,9 @@
 # 晨光森林跑团 · 长期项目记忆 / 开发交接
-更新时间：2026-12-29（中国标准时间）。这是换 ChatGPT 账号、模型或 IDE 后的**唯一首读入口**，不是平台审核结果或商业许可声明。
+更新时间：2026-12-30（中国标准时间）。这是换 ChatGPT 账号、模型或 IDE 后的**唯一首读入口**，不是平台审核结果或商业许可声明。
 
 ## 0. 恢复工作的方法
 - 仓库：Justin-ShineTech/Douyin_Live_Pet_Run（已授权公开源码与原创素材）。
-- v0.5.1 开发在 `codex/v0.5-visual`。角色、声音和本地恢复代码以 `4c07b3d` 为基线。`main` 的 v0.4 交接基线为 `ae8c7bc2301f6ffbef2eebd16907311de94039c3`。恢复工作时检查远端分支和最新提交。
+- v0.5.2 开发在 `codex/v0.5-visual`，最新包体 SHA、测试和剩余事项见 [检查点](checkpoint.md)。`main` 的 v0.4 交接基线为 `ae8c7bc2301f6ffbef2eebd16907311de94039c3`。恢复工作时检查远端分支和最新提交。
 - 阅读顺序：AGENTS.md（执行规则）→ 本文 → [decisions.md](decisions.md) → [checkpoint.md](checkpoint.md) → [roadmap.md](roadmap.md) → [platform-integration.md](platform-integration.md) → [development-plan.md](development-plan.md) / [art-bible.md](art-bible.md) / [audio-voice-spec.md](audio-voice-spec.md)。
 - 在已有 Git 工作区从 main 同步；没有工作区：
   ```bash
@@ -29,7 +29,7 @@
 - v0.5 首批完成五区域场景和编队改进。单人放大、密集编队昵称移到脚下、满队时固定优先展示领跑和近期互动成员。溪谷曲线水路、脚底对齐的木桥、分色路面及中景视差已在 Windows Chrome 的 Canvas 和 WebGL 浏览器画面中检查。
 - 自动换轮预留完成播报窗口，最长 18 秒，手动换轮仍即时。Windows 普通话 SAPI 已能实际生成 WAV。完成播报等待、音频独占和礼物确认在浏览器用静音测试 WAV 验证。见 [本轮验收](checkpoint.md)。
 - TypeScript / Node 24 / SQLite / React 19 / Phaser 3 / WebSocket / Vite。不是 Unity、Godot 或实时 3D。
-- 仅本地 Mock：前端模拟加入、挥手、关注、点赞、礼物薄荷围巾/团队欢呼；服务器校验身份、幂等、房间、事务，真实授权接口尚未接入。有效期按中国时区自然月，月初清空 Mock 记录和装扮。
+- 仅本地 Mock：前端模拟加入、挥手、关注、点赞、礼物薄荷围巾/团队欢呼；满员也能触发场边展示，已识别的重复免费指令也有回应。围巾仅限模拟直播场次，游戏换轮保留；成员记录按中国时区自然月清空。回执分客户端收到、Phaser 实际渲染，SQLite 保存未确认效果供同场重启补显。
 - 100 人逻辑容量，最多 16 可见，领跑和近期互动优先，同一人稳定 ID 不重复生成；每轮 5 区域、总 18000 逻辑像素、约 50 秒，领跑轮换。成员记录不按消费或里程排名。
 - 5 区域为晨光林径、蘑菇溪谷、琥珀山野、萤光水晶洞和云端花原。使用真实世界坐标、连续镜头、分层场景、位移驱动步态和自动越障，包含木桥、踏石、岩阶、晶簇、云台等 8 种地形互动。
 - 语音：v0.4 有本地 WAV adapter、固定文案、FIFO/优先级/合并/过期（20 条，15 秒时效，10 秒同模板合并）、礼物仅视觉 ACK 后感谢、一次仅一窗口播放、试听/音量/静音。Windows SAPI 普通话后备；CosyVoice3 Python bridge 已写但模型/权重/授权声音未部署，未实际试听，Linux CI 静音 WAV fixture 仅验证链路。
@@ -42,7 +42,7 @@
 | 地图与渲染 | apps/game-client/adventure.ts、world-art.ts、scene.ts | 五区域、分层地图与地形、编队、镜头、可见效果 POST_RENDER 确认 |
 | 声音客户端 | apps/game-client/voice.ts、sounds.ts | AudioContext、独占窗口、旧轮语音取消、环境与动作音效 |
 | 实时协议 | packages/protocol/events.ts、realtime.ts | Mock 合同、事件及 ACK 消息 |
-| 游戏规则 | packages/game-engine/engine.ts、renderer-ack.ts | SQLite、房间隔离、月重置、去重、回合及确认 |
+| 游戏规则 | packages/game-engine/engine.ts、renderer-ack.ts | SQLite、房间隔离、月与场次重置、去重、回合和两段确认 |
 | 音频引擎 | packages/audio-engine/catalog.ts、queue.ts | 固定安全普通话、去重/优先/时效 |
 | 网关 | services/live-gateway/server.ts、mock.ts | loopback HTTP/WS、tick、语音 owner/ACK gate |
 | TTS | services/local-voice/provider.ts、cosyvoice_bridge.py | Windows SAPI/可选本地 CosyVoice bridge |
@@ -61,5 +61,5 @@
 - 当前游戏和语音仅本地模拟，不能据此宣称已上线或真实履约。
 
 ## 5. 接着做什么
-下一次优先在 RTX 5070 直播机上测试免安装包、直播伴侣竖屏和音频回采。CosyVoice3 需要本地模型及许可明确的音色。真实互动、礼物履约、平台账号和提交沿用 [平台交接](platform-integration.md) 的授权范围。完整状态见 [路线图](roadmap.md)。
+下一次按 [审核底稿](review-materials.md) 核验软著、原玩法评估结果和官方权限，在 RTX 5070 直播机测试免安装包、直播伴侣竖屏和音频回采。CosyVoice3 需要本地模型及许可明确的音色。真实互动、礼物履约、平台账号和提交沿用 [平台交接](platform-integration.md) 的授权范围。完整状态见 [路线图](roadmap.md)。
 每次完成：运行测试，检查实际画面/音频（若设备不可用标注）、补充 checkpoint 和对应文档、同步 GitHub。任何限额/切换账号都以已提交的仓库为交接点。不要用 "自动化全通过" 代替真实视觉、音质或授权验收。

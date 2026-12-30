@@ -1,39 +1,64 @@
-// Mock-only renderer acknowledgement state. Not a platform fulfillment ledger.
-import type {EffectMessage, ClientMessage} from '../protocol/realtime.ts';
+import type {DatabaseSync} from 'node:sqlite';
+import type {EffectMessage} from '../protocol/realtime.ts';
+
+const DELIVERY_MS=5*60*1000;
+const MAX_WAITING=2000;
+export class DeliveryBusy extends Error {}
+
+// The engine shares its transaction with this Mock-only delivery ledger.
 export class RendererAcks {
-  private pending = new Map<string,{effect:EffectMessage;expires:number;ack:boolean}>();
-  private received=0;
-  private confirmed=0;
-  add(effect:EffectMessage, now=Date.now()) {
-    this.prune(now);
-    if (!this.pending.has(effect.eventId)){
-      this.pending.set(effect.eventId,{effect,expires:now+30000,ack:false});
-      this.received++;
+  private readonly db:DatabaseSync;
+  constructor(db:DatabaseSync) {
+    this.db=db;
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS render_effects (
+        room_id TEXT NOT NULL, event_id TEXT NOT NULL, session INTEGER NOT NULL,
+        effect TEXT NOT NULL, priority INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+        received_at INTEGER, rendered_at INTEGER, PRIMARY KEY(room_id,event_id)
+      );
+      CREATE INDEX IF NOT EXISTS render_effects_pending
+        ON render_effects(room_id,session,priority,expires_at) WHERE rendered_at IS NULL;
+    `);
+  }
+  add(room:string,effect:EffectMessage,now:number,gift:boolean){
+    const row=this.db.prepare(`SELECT count(*) AS n FROM render_effects
+      WHERE room_id=? AND session=? AND rendered_at IS NULL AND expires_at>?`).get(room,effect.session,now);
+    if(Number(row?.n)>=MAX_WAITING)throw new DeliveryBusy('画面确认队列已满，请稍后重试');
+    this.db.prepare(`INSERT INTO render_effects(room_id,event_id,session,effect,priority,expires_at)
+      VALUES(?,?,?,?,?,?)`).run(room,effect.eventId,effect.session,JSON.stringify(effect),gift?1:0,now+DELIVERY_MS);
+  }
+  clear(room:string){this.db.prepare('DELETE FROM render_effects WHERE room_id=?').run(room);}
+  pending(room:string,session:number,now=Date.now()){
+    return this.db.prepare(`SELECT effect FROM render_effects
+      WHERE room_id=? AND session=? AND rendered_at IS NULL AND expires_at>?
+      ORDER BY priority DESC, rowid LIMIT 12`).all(room,session,now)
+      .map(row=>JSON.parse(String(row.effect)) as EffectMessage);
+  }
+  recent(room:string,session:number,now=Date.now()){
+    return this.db.prepare(`SELECT effect,rendered_at,expires_at FROM render_effects
+      WHERE room_id=? AND session=? ORDER BY rowid DESC LIMIT 20`).all(room,session)
+      .map(row=>({effect:JSON.parse(String(row.effect)) as EffectMessage,
+        confirmed:row.rendered_at!==null,expired:row.rendered_at===null&&Number(row.expires_at)<=now}));
+  }
+  counts(room:string,session:number,now=Date.now()){
+    const row=this.db.prepare(`SELECT count(*) AS accepted,count(received_at) AS received,
+      count(rendered_at) AS confirmed,count(CASE WHEN rendered_at IS NULL AND expires_at>? THEN 1 END) AS waiting
+      FROM render_effects WHERE room_id=? AND session=?`).get(now,room,session)!;
+    const accepted=Number(row.accepted),confirmed=Number(row.confirmed),waiting=Number(row.waiting);
+    return {accepted,received:Number(row.received),confirmed,waiting,expiredOrEvicted:accepted-confirmed-waiting};
+  }
+  accept(room:string,effect:EffectMessage,input:unknown,now=Date.now()){
+    if(!input||typeof input!=='object')return false;
+    const m=input as Record<string,unknown>;
+    if(m.test!==true||m.eventId!==effect.eventId||m.session!==effect.session||m.revision!==effect.revision)return false;
+    if(m.type==='renderer_received'){
+      return this.db.prepare(`UPDATE render_effects SET received_at=coalesce(received_at,?)
+        WHERE room_id=? AND event_id=? AND expires_at>? AND rendered_at IS NULL`).run(now,room,effect.eventId,now).changes===1;
     }
-    while(this.pending.size>500) this.pending.delete(this.pending.keys().next().value!);
+    if(m.type==='renderer_ack'){
+      return this.db.prepare(`UPDATE render_effects SET rendered_at=?
+        WHERE room_id=? AND event_id=? AND expires_at>? AND rendered_at IS NULL AND received_at IS NOT NULL`).run(now,room,effect.eventId,now).changes===1;
+    }
+    return false;
   }
-  getEffect(id:string){return this.pending.get(id)?.effect;}
-  recent(round:number,now=Date.now()){
-    this.prune(now);
-    return [...this.pending.values()].slice(-20).map(({effect,ack,expires})=>({
-      effect,confirmed:ack,replay:!ack&&effect.round===round&&expires-now>18000,
-    }));
-  }
-  counts(now=Date.now()){
-    this.prune(now);
-    const waiting=[...this.pending.values()].filter(entry=>!entry.ack).length;
-    return {received:this.received,confirmed:this.confirmed,waiting,expiredOrEvicted:this.received-this.confirmed-waiting};
-  }
-  accept(input:unknown, now=Date.now(), round?:number) {
-    this.prune(now);
-    if(!input||typeof input!=='object') return null;
-    const msg=input as Partial<Extract<ClientMessage,{type:'renderer_ack'}>>;
-    if(msg.type!=='renderer_ack'||msg.test!==true||typeof msg.eventId!=='string'||!Number.isSafeInteger(msg.revision)) return null;
-    const p=this.pending.get(msg.eventId);
-    if(!p||p.ack||msg.revision!<p.effect.revision||(round!==undefined&&round!==p.effect.round)) return null;
-    p.ack=true;
-    this.confirmed++;
-    return {type:'ack' as const,eventId:msg.eventId,revision:msg.revision!,test:true as const};
-  }
-  private prune(now:number) { for(const [id,p] of this.pending)if(p.expires<=now)this.pending.delete(id); }
 }

@@ -1,6 +1,8 @@
 import { DatabaseSync } from 'node:sqlite';
 import { GIFT_RULES, parseMockEvent, isRoomId, petCommand } from '../protocol/events.ts';
 import type { MockEvent, PetSkin } from '../protocol/events.ts';
+import type {EffectMessage} from '../protocol/realtime.ts';
+import {RendererAcks} from './renderer-ack.ts';
 
 export interface Player {
   userId: string; nickname: string; skinId: PetSkin; outfitId: string|null;
@@ -9,20 +11,22 @@ export interface Player {
 export interface RoomState {
   roomId: string; round: number; phase: 'lobby'|'running'|'paused'|'finished'; lap: number; lapTarget: number;
   lapDistance: number; lapProgress: number; speed: number; leaderId: string|null;
-  players: Player[]; revision: number; assetPeriod: string;
+  players: Player[]; revision: number; assetPeriod: string; liveSession:number; sessionStartedAt:number;
 }
 interface EventResult {
   duplicate: boolean; effects: string[]; state: RoomState; eventId: string;
-  rendererConfirmed: false; test: true;
+  rendererConfirmed: false; test: true; delivery?:EffectMessage;
 }
 const MAX_PLAYERS = 100;
 // Platform operating calendar: Asia/Shanghai (UTC+8), not the host OS timezone.
 export const assetPeriod=(now:number)=>new Date(now+8*3600000).toISOString().slice(0,7);
 const newRoom = (roomId: string,period:string): RoomState => ({
-  roomId,round:1,phase:'lobby',lap:0,lapTarget:5,lapDistance:100,lapProgress:0,speed:10,leaderId:null,players:[],revision:0,assetPeriod:period
+  roomId,round:1,phase:'lobby',lap:0,lapTarget:5,lapDistance:100,lapProgress:0,speed:10,leaderId:null,players:[],revision:0,assetPeriod:period,
+  liveSession:1,sessionStartedAt:0
 });
 export class GameEngine {
   private db: DatabaseSync;
+  readonly renderer:RendererAcks;
   private readonly clock:()=>number;
   constructor(path = ':memory:',clock=Date.now) {
     this.clock=clock;
@@ -34,6 +38,7 @@ export class GameEngine {
       effects TEXT NOT NULL, PRIMARY KEY(room_id,event_id));
     CREATE TABLE IF NOT EXISTS room_settings (room_id TEXT PRIMARY KEY, auto_next INTEGER NOT NULL);
     `);
+    this.renderer=new RendererAcks(this.db);
   }
   close() { this.db.close(); }
   autoNext(roomId:string):boolean {
@@ -56,15 +61,19 @@ export class GameEngine {
     const period=assetPeriod(this.clock());
     if(!row)return newRoom(roomId,period);
     const s=JSON.parse(String(row.state)) as RoomState;
-    if(!s.assetPeriod && s.players.every(p=>assetPeriod(p.joinedAt)===period)){
-      // Migrate legacy test data only when all known participants are from this month.
-      s.assetPeriod=period;this.save(s);return s;
-    }
-    if(s.assetPeriod!==period){
+    const savedPeriod=s.assetPeriod??(s.players.every(p=>assetPeriod(p.joinedAt)===period)?period:undefined);
+    if(savedPeriod!==period){
       const reset=newRoom(roomId,period);
       reset.round=s.round+1;reset.revision=s.revision;
+      reset.liveSession=(s.liveSession??1)+1;reset.sessionStartedAt=this.clock();
       this.db.prepare('DELETE FROM ledger WHERE room_id=?').run(roomId);
+      this.renderer.clear(roomId);
       this.save(reset);return reset;
+    }
+    if(!s.assetPeriod||!s.liveSession){
+      s.assetPeriod=period;s.liveSession=1;s.sessionStartedAt=0;
+      for(const player of s.players)player.outfitId=null;
+      this.save(s);
     }
     return s;
   }
@@ -72,10 +81,8 @@ export class GameEngine {
     s.revision++;
     this.db.prepare('INSERT INTO rooms(room_id,state) VALUES(?,?) ON CONFLICT(room_id) DO UPDATE SET state=excluded.state').run(s.roomId,JSON.stringify(s));
   }
-  private join(s: RoomState,e: MockEvent): Player {
-    const existing=s.players.find(p=>p.userId===e.user.id);
-    if (existing) return existing;
-    if (s.players.length>=MAX_PLAYERS) throw new Error('模拟房间人数已满');
+  private join(s: RoomState,e: MockEvent): Player|undefined {
+    if (s.players.length>=MAX_PLAYERS) return;
     const p: Player={userId:e.user.id,nickname:e.user.nickname,skinId:'fox',outfitId:null,joinedAt:e.occurredAt,status:'active',totalLaps:0,totalDistance:0};
     s.players.push(p);
     if (!s.leaderId) s.leaderId=p.userId;
@@ -87,31 +94,41 @@ export class GameEngine {
       const s=this.load(e.roomId);
       if(assetPeriod(e.occurredAt)!==s.assetPeriod)throw new Error('过期或跨月模拟事件');
       const previous=this.db.prepare('SELECT effects FROM ledger WHERE room_id=? AND event_id=?').get(e.roomId,e.eventId);
-      const response=(duplicate: boolean,effects: string[]):EventResult=>({duplicate,effects,state:s,eventId:e.eventId,rendererConfirmed:false,test:true});
-      if (previous) return response(true,[]);
-      let effects: string[]=[];
-      const joined=s.players.some(p=>p.userId===e.user.id);
+      if(previous)return {duplicate:true,effects:[],state:s,eventId:e.eventId,rendererConfirmed:false,test:true};
+      if(e.occurredAt<s.sessionStartedAt)throw new Error('过期的模拟直播场次事件');
+      const effects: string[]=[];
+      let player=s.players.find(p=>p.userId===e.user.id);
       const skin=e.type==='COMMENT'?petCommand(e.comment?.text):undefined;
-      if(e.type==='JOIN'||(e.type==='COMMENT'&&e.comment?.text==='加入')||e.type==='GIFT'||skin) {
-        const p=this.join(s,e);
-        if(!joined) effects.push('join_leaf');
-        if(skin&&p.skinId!==skin){p.skinId=skin;effects.push('choose_pet');}
-        if(e.type==='GIFT'&&e.gift) {
+      const join=e.type==='JOIN'||(e.type==='COMMENT'&&e.comment?.text==='加入');
+      if(join||e.type==='GIFT'||skin) {
+        if(!player){
+          player=this.join(s,e);
+          if(player)effects.push('join_leaf');
+          else if(e.type!=='GIFT')effects.push('room_full');
+        }else if(join)effects.push('already_joined');
+        if(skin&&player){player.skinId=skin;effects.push('choose_pet');}
+        if(e.gift) {
           const rule=GIFT_RULES[e.gift.id];
-          if(rule.outfitId) p.outfitId=rule.outfitId;
-          effects.push(rule.effectId);
+          if(player&&rule.outfitId)player.outfitId=rule.outfitId;
+          effects.push(player?rule.effectId:rule.outfitId?'guest_scarf':'guest_cheer');
         }
       }
-      if(e.type==='COMMENT'&&e.comment?.text==='挥手'&&joined) effects.push('greet_wave');
+      if(e.type==='COMMENT'&&e.comment?.text==='挥手')effects.push(player?'greet_wave':'guest_wave');
       // Social feedback is visible without joining or changing distance, speed, or rank.
       if(e.type==='LIKE') effects.push('like_heart');
       if(e.type==='FOLLOW') effects.push('follow_welcome');
       this.save(s);
+      const delivery:EffectMessage|undefined=effects.length?{
+        type:'effect',eventId:e.eventId,userId:e.user.id,nickname:player?.nickname??e.user.nickname,
+        effects,revision:s.revision,round:s.round,session:s.liveSession,test:true,
+        ...(skin||e.gift?{skinId:player?.skinId??'fox'}:{}),
+      }:undefined;
+      if(delivery)this.renderer.add(e.roomId,delivery,this.clock(),e.type==='GIFT');
       this.db.prepare('INSERT INTO ledger(room_id,event_id,effects) VALUES(?,?,?)').run(e.roomId,e.eventId,JSON.stringify(effects));
-      return response(false,effects);
+      return {duplicate:false,effects,state:s,eventId:e.eventId,rendererConfirmed:false,test:true,delivery};
     });
   }
-  control(roomId: string,action:'start'|'pause'|'next'|'leader',userId?:string): RoomState {
+  control(roomId: string,action:'start'|'pause'|'next'|'leader'|'newSession',userId?:string): RoomState {
     return this.txn(()=>{
       const s=this.load(roomId);
       switch(action) {
@@ -122,6 +139,11 @@ export class GameEngine {
           if(s.phase==='running') s.phase='paused'; break;
         case 'next':
           s.round++; s.lap=0; s.lapProgress=0; s.phase='running'; break;
+        case 'newSession':
+          s.liveSession++;s.sessionStartedAt=this.clock();s.round++;s.lap=0;s.lapProgress=0;s.phase='lobby';
+          for(const player of s.players)player.outfitId=null;
+          this.renderer.clear(roomId);
+          break;
         case 'leader':
           if(!s.players.some(p=>p.userId===userId&&p.status==='active')) throw new Error('无效领跑员');
           s.leaderId=userId!; break;
